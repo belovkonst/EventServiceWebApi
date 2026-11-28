@@ -4,6 +4,7 @@ using EventServiceWebApi.Application.Repositories;
 using EventServiceWebApi.Application.Services;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Tests;
 
@@ -243,6 +244,36 @@ public class EventServiceTests
         await act.Should().ThrowAsync<ArgumentException>()
             .WithMessage("The value cannot be an empty string or composed entirely of whitespace.*")
             .WithParameterName("title");
+    }
+
+    [Fact]
+    public async Task CreateAsync_EmptyTotalSeats_ShouldThrowValidationException()
+    {
+        // Arrange
+        var invalidDto = GetValidCreateEventDto(totalSeats: null);
+
+        // Act
+        var act = () => _eventService.CreateAsync(invalidDto);
+
+        // Assert
+        await act.Should().ThrowAsync<ValidationException>()
+            .WithMessage("Total seats is required.");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task CreateAsync_NonPositiveTotalSeats_ShouldThrowArgumentOutOfRangeException(int wrongTotalSeats)
+    {
+        // Arrange
+        var invalidDto = GetValidCreateEventDto(totalSeats: wrongTotalSeats);
+
+        // Act
+        var act = () => _eventService.CreateAsync(invalidDto);
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>()
+            .WithParameterName("totalSeats");
     }
     #endregion
 

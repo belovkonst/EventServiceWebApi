@@ -10,7 +10,6 @@ public class BookingService : IBookingService
     private readonly IBookingRepository _bookings;
     private readonly IEventRepository _eventRepository;
     private readonly ILogger<BookingService> _logger;
-    private readonly Lock _bookingLock = new();
 
     public BookingService(IBookingRepository bookings, IEventRepository eventRepository, ILogger<BookingService> logger)
     {
@@ -25,12 +24,13 @@ public class BookingService : IBookingService
 
         Booking newBooking;
 
-        lock (_bookingLock)
-        {
-            var ev = _eventRepository.GetById(eventId);
-            if (ev == null)
-                throw new KeyNotFoundException($"Event with id {eventId} was not found.");
 
+        var ev = _eventRepository.GetById(eventId);
+        if (ev == null)
+            throw new KeyNotFoundException($"Event with id {eventId} was not found.");
+
+        lock (ev.SyncRoot)
+        {
             if (!ev.TryReserveSeats())
                 throw new NoAvailableSeatsException();
             _eventRepository.Update(ev);

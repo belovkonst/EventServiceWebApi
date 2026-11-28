@@ -176,4 +176,4 @@ All unhandled exceptions and validation errors return a standardized JSON respon
    dotnet run --project src/EventServiceWebApi
    ```
    
-5. **Open [https://localhost:7174/swagger](https://localhost:7174/swagger) in your browser to explore the API** 
+5. **Open [http://localhost:5115/swagger](http://localhost:5115/swagger) in your browser to explore the API** 

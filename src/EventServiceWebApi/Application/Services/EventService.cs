@@ -2,6 +2,7 @@
 using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Models;
+using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Application.Services;
 
@@ -60,12 +61,16 @@ public class EventService : IEventService
     {
         ct.ThrowIfCancellationRequested();
 
+        CheckCommonRequiredFields(dto);
+        if (!dto.TotalSeats.HasValue)
+            throw new ValidationException("Total seats is required.");
+
         var newEvent = new Event(
             dto.Title,
             dto.Description,
             dto.StartAt!.Value,
             dto.EndAt!.Value,
-            dto.TotalSeats!.Value
+            dto.TotalSeats.Value
             );
 
         if (!_eventRepository.TryAdd(newEvent))
@@ -79,6 +84,7 @@ public class EventService : IEventService
     {
         ct.ThrowIfCancellationRequested();
 
+        CheckCommonRequiredFields(dto);
         var existingEvent = _eventRepository.GetById(id);
         if (existingEvent == null)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
@@ -90,7 +96,7 @@ public class EventService : IEventService
             dto.EndAt!.Value
             );
         _eventRepository.Update(existingEvent);
-            
+
         _logger.LogInformation("Event with id {EventId} was updated.", id);
         return Task.FromResult<EventDto?>(MapToDto(existingEvent));
     }
@@ -99,7 +105,7 @@ public class EventService : IEventService
     {
         ct.ThrowIfCancellationRequested();
 
-        if(!_eventRepository.TryRemove(id))
+        if (!_eventRepository.TryRemove(id))
             throw new KeyNotFoundException($"Event with id {id} was not found.");
 
         _logger.LogInformation("Event with id {EventId} was deleted.", id);
@@ -120,4 +126,14 @@ public class EventService : IEventService
             AvailableSeats = snapshot.AvailableSeats
         };
     }
+
+    private static void CheckCommonRequiredFields(EventInputDto dto)
+    {
+        if (!dto.StartAt.HasValue)
+            throw new ValidationException("Start date is required.");
+
+        if (!dto.EndAt.HasValue)
+            throw new ValidationException("End date is required.");
+    }
+
 }

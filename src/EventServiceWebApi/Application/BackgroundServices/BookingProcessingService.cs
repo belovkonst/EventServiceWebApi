@@ -70,7 +70,7 @@ public class BookingProcessingService : BackgroundService
                 _logger.LogWarning("Event with id {EventId} was not found. Booking with id {BookingId} was rejected.", booking.EventId, booking.Id);
                 return;
             }
-            
+
             var confirmedBooking = booking.Confirm();
             _bookingRepository.Update(confirmedBooking);
             _logger.LogInformation("Booking with id {BookingId} was confirmed.", booking.Id);
@@ -108,7 +108,7 @@ public class BookingProcessingService : BackgroundService
 
     public override void Dispose()
     {
-        base.Dispose(); 
+        base.Dispose();
         _processingSemaphore.Dispose();
     }
 

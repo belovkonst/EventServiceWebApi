@@ -11,7 +11,8 @@ Accept: application/json
   "title": "Architecture Review",
   "description": "Quarterly system design and performance review meeting",
   "startAt": "2026-10-10T10:00:00Z",
-  "endAt": "2026-10-10T11:30:00Z"
+  "endAt": "2026-10-10T11:30:00Z",
+  "totalSeats": 3
 }
 
 ### 2. Get all events
@@ -60,7 +61,8 @@ Accept: application/problem+json
   "title": "Invalid Event",
   "description": "EndAt is before StartAt",
   "startAt": "2026-10-10T12:00:00Z",
-  "endAt": "2026-10-10T10:00:00Z"
+  "endAt": "2026-10-10T10:00:00Z",
+  "totalSeats": 3
 }
 
 ### 7. Delete event

@@ -21,6 +21,10 @@ public class GlobalExceptionHandlingMiddleware
         {
             await _next(httpContext);
         }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             await HandleException(httpContext, ex);
@@ -48,7 +52,6 @@ public class GlobalExceptionHandlingMiddleware
         }
 
         httpContext.Response.StatusCode = statusCode;
-        httpContext.Response.ContentType = "application/problem+json";
 
         var error = new ProblemDetails
         {
@@ -59,7 +62,7 @@ public class GlobalExceptionHandlingMiddleware
             Instance = httpContext.Request.Path
         };
 
-        await httpContext.Response.WriteAsJsonAsync(error);
+        await httpContext.Response.WriteAsJsonAsync(error, options: null, contentType: "application/problem+json");
     }
 
     private static (int Status, string Title, string Type) MapStatusCode(Exception ex)

@@ -4,6 +4,7 @@ public class Event
 {
     private int _availableSeats;
     private readonly Lock _lock = new();
+    internal Lock SyncRoot => _lock;
     public Guid Id { get; private init; }
     public string Title { get; private set; }
     public string? Description { get; private set; }
@@ -31,34 +32,24 @@ public class Event
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 
-        int current, updated;
-
-        do
+        lock (_lock)
         {
-            current = AvailableSeats;
-            if (current < count)
+            if (AvailableSeats < count)
                 return false;
-            updated = current - count;
-        }
-        while (Interlocked.CompareExchange(ref _availableSeats, updated, current) != current);
 
-        return true;
+            _availableSeats -= count;
+            return true;
+        }
     }
 
     public void ReleaseSeats(int count = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 
-        int current, updated;
-
-        do
+        lock (_lock)
         {
-            current = AvailableSeats;
-            updated = current + count;
-            if (updated > TotalSeats)
-                updated = TotalSeats;
+            _availableSeats = Math.Min(AvailableSeats + count, TotalSeats);
         }
-        while (Interlocked.CompareExchange(ref _availableSeats, updated, current) != current);
     }
 
     public void Update(string title, string? description, DateTime startAt, DateTime endAt)
