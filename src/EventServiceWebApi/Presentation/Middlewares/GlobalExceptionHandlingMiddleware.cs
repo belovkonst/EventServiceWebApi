@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using EventServiceWebApi.Application.Exceptions;
+using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Presentation.Middlewares;
@@ -19,6 +20,10 @@ public class GlobalExceptionHandlingMiddleware
         try
         {
             await _next(httpContext);
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -47,7 +52,6 @@ public class GlobalExceptionHandlingMiddleware
         }
 
         httpContext.Response.StatusCode = statusCode;
-        httpContext.Response.ContentType = "application/problem+json";
 
         var error = new ProblemDetails
         {
@@ -58,7 +62,7 @@ public class GlobalExceptionHandlingMiddleware
             Instance = httpContext.Request.Path
         };
 
-        await httpContext.Response.WriteAsJsonAsync(error);
+        await httpContext.Response.WriteAsJsonAsync(error, options: null, contentType: "application/problem+json");
     }
 
     private static (int Status, string Title, string Type) MapStatusCode(Exception ex)
@@ -72,7 +76,7 @@ public class GlobalExceptionHandlingMiddleware
                 StatusCodes.Status404NotFound,
                 "Not Found",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.5"),
-            InvalidOperationException => (
+            InvalidOperationException or NoAvailableSeatsException => (
                 StatusCodes.Status409Conflict,
                 "Conflict",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.10"),

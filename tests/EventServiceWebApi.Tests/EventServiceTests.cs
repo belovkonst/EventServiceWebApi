@@ -1,17 +1,22 @@
-﻿using EventServiceWebApi.Application.Services;
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using EventServiceWebApi.Application.DTOs.Events;
+using EventServiceWebApi.Application.Interfaces;
+using EventServiceWebApi.Application.Repositories;
+using EventServiceWebApi.Application.Services;
 using FluentAssertions;
-using EventServiceWebApi.Application.DTOs.Events;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Tests;
 
 public class EventServiceTests
 {
     private readonly EventService _eventService;
+    private readonly EventRepository _eventRepository;
 
     public EventServiceTests()
     {
-        _eventService = new EventService(NullLogger<EventService>.Instance);
+        _eventRepository = new EventRepository();
+        _eventService = new EventService(_eventRepository, NullLogger<EventService>.Instance);
     }
 
     #region GetAllAsync Tests
@@ -240,6 +245,36 @@ public class EventServiceTests
             .WithMessage("The value cannot be an empty string or composed entirely of whitespace.*")
             .WithParameterName("title");
     }
+
+    [Fact]
+    public async Task CreateAsync_EmptyTotalSeats_ShouldThrowValidationException()
+    {
+        // Arrange
+        var invalidDto = GetValidCreateEventDto(totalSeats: null);
+
+        // Act
+        var act = () => _eventService.CreateAsync(invalidDto);
+
+        // Assert
+        await act.Should().ThrowAsync<ValidationException>()
+            .WithMessage("Total seats is required.");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task CreateAsync_NonPositiveTotalSeats_ShouldThrowArgumentOutOfRangeException(int wrongTotalSeats)
+    {
+        // Arrange
+        var invalidDto = GetValidCreateEventDto(totalSeats: wrongTotalSeats);
+
+        // Act
+        var act = () => _eventService.CreateAsync(invalidDto);
+
+        // Assert
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>()
+            .WithParameterName("totalSeats");
+    }
     #endregion
 
     #region UpdateAsync Tests
@@ -357,9 +392,13 @@ public class EventServiceTests
         string title = "Title",
         string? description = "Description",
         DateTime? startAt = null,
-        DateTime? endAt = null
+        DateTime? endAt = null,
+        int? totalSeats = 10
         )
-        => GenerateValidEventDto<CreateEventDto>(title, description, startAt, endAt);
+        => GenerateValidEventDto<CreateEventDto>(title, description, startAt, endAt) with
+        {
+            TotalSeats = totalSeats
+        };
 
     private static UpdateEventDto GetValidUpdateEventDto(
         string title = "Updated Title",
