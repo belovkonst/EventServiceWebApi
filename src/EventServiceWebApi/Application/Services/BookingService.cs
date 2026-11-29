@@ -1,62 +1,64 @@
 ﻿using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.Exceptions;
 using EventServiceWebApi.Application.Interfaces;
+using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace EventServiceWebApi.Application.Services;
 
 public class BookingService : IBookingService
 {
-    private readonly IBookingRepository _bookings;
-    private readonly IEventRepository _eventRepository;
+    private static readonly SemaphoreSlim _bookingSemaphore = new(1, 1);
+    private readonly AppDbContext _context;
     private readonly ILogger<BookingService> _logger;
 
-    public BookingService(IBookingRepository bookings, IEventRepository eventRepository, ILogger<BookingService> logger)
+    public BookingService(AppDbContext context, ILogger<BookingService> logger)
     {
-        _bookings = bookings;
-        _eventRepository = eventRepository;
+        _context = context;
         _logger = logger;
     }
 
-    public Task<BookingDto> CreateBookingAsync(Guid eventId, CancellationToken ct = default)
+    public async Task<BookingDto> CreateBookingAsync(Guid eventId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        Booking newBooking;
+        await _bookingSemaphore.WaitAsync(ct);
 
-
-        var ev = _eventRepository.GetById(eventId);
-        if (ev == null)
-            throw new KeyNotFoundException($"Event with id {eventId} was not found.");
-
-        lock (ev.SyncRoot)
+        try
         {
+            var ev = await _context.Events.FindAsync([eventId], ct);
+            if (ev == null)
+                throw new KeyNotFoundException($"Event with id {eventId} was not found.");
+
             if (!ev.TryReserveSeats())
                 throw new NoAvailableSeatsException();
-            _eventRepository.Update(ev);
 
-            newBooking = new Booking(eventId);
-            if (!_bookings.TryAdd(newBooking))
-            {
-                ev.ReleaseSeats();
-                _eventRepository.Update(ev);
-                throw new InvalidOperationException($"Booking with id {newBooking.Id} already exists.");
-            }
+            var newBooking = new Booking(eventId);
+            _context.Bookings.Add(newBooking);
+
+            await _context.SaveChangesAsync(ct);
+
+            _logger.LogInformation("Booking with id {BookingId} was created.", newBooking.Id);
+            return MapToDto(newBooking);
         }
-
-        _logger.LogInformation("Booking with id {BookingId} was created.", newBooking.Id);
-        return Task.FromResult(MapToDto(newBooking));
+        finally
+        {
+            _bookingSemaphore.Release();
+        }
     }
 
-    public Task<BookingDto> GetBookingByIdAsync(Guid bookingId, CancellationToken ct = default)
+    public async Task<BookingDto> GetBookingByIdAsync(Guid bookingId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        var booking = _bookings.GetById(bookingId);
+        var booking = await _context.Bookings
+            .AsNoTracking()
+            .FirstOrDefaultAsync(b => b.Id == bookingId, ct);
         if (booking == null)
             throw new KeyNotFoundException($"Booking with id {bookingId} was not found.");
 
-        return Task.FromResult(MapToDto(booking));
+        return MapToDto(booking);
     }
 
     private static BookingDto MapToDto(Booking booking)

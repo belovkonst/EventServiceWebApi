@@ -1,29 +1,49 @@
 ﻿using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Exceptions;
-using EventServiceWebApi.Application.Repositories;
+using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
+using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Concurrent;
 
 namespace EventServiceWebApi.Tests;
 
-public class BookingServiceTests
+public class BookingServiceTests : IDisposable
 {
-    private readonly EventService _eventService;
-    private readonly EventRepository _eventRepository;
-    private readonly BookingRepository _bookingRepository;
-    private readonly BookingService _bookingService;
+    private readonly ServiceProvider _serviceProvider;
+    private readonly IServiceScope _scope;
+    private readonly AppDbContext _context;
+    private readonly IEventService _eventService;
+    private readonly IBookingService _bookingService;
 
 
     public BookingServiceTests()
     {
-        _eventRepository = new EventRepository();
-        _eventService = new EventService(_eventRepository, NullLogger<EventService>.Instance);
-        _bookingRepository = new BookingRepository();
-        _bookingService = new BookingService(_bookingRepository, _eventRepository, NullLogger<BookingService>.Instance);
+        var dbName = Guid.NewGuid().ToString();
+        var services = new ServiceCollection();
+
+        services.AddDbContext<AppDbContext>(options =>
+        options.UseInMemoryDatabase(dbName));
+        services.AddLogging();
+        services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IBookingService, BookingService>();
+
+        _serviceProvider = services.BuildServiceProvider();
+        _scope = _serviceProvider.CreateScope();
+
+        _context = _scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        _eventService = _scope.ServiceProvider.GetRequiredService<IEventService>();
+        _bookingService = _scope.ServiceProvider.GetRequiredService<IBookingService>();
+    }
+
+    public void Dispose()
+    {
+        _scope.Dispose();
+        _serviceProvider.Dispose();
     }
 
     #region CreateBookingAsync Tests
@@ -92,10 +112,10 @@ public class BookingServiceTests
 
         // Act
         await _bookingService.CreateBookingAsync(ev.Id);
-        var seatsAfterFirst = _eventRepository.GetById(ev.Id)!.AvailableSeats;
+        var seatsAfterFirst = (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats;
 
         await _bookingService.CreateBookingAsync(ev.Id);
-        var seatsAfterSecond = _eventRepository.GetById(ev.Id)!.AvailableSeats;
+        var seatsAfterSecond = (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats;
 
         // Assert
         seatsAfterFirst.Should().Be(4);
@@ -117,7 +137,7 @@ public class BookingServiceTests
         // Assert
         new[] { booking1.Id, booking2.Id, booking3.Id }
             .Should().OnlyHaveUniqueItems();
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(0);
+        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
 
     [Fact]
@@ -134,7 +154,7 @@ public class BookingServiceTests
         // Assert
         await act.Should().ThrowAsync<NoAvailableSeatsException>()
             .WithMessage("No available seats for this event");
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(0);
+        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
 
     [Fact]
@@ -143,22 +163,21 @@ public class BookingServiceTests
         // Arrange
         var ev = await CreateTestEventAsync(totalSeats: 2);
         var created = await _bookingService.CreateBookingAsync(ev.Id);
-        var bookingEntity = _bookingRepository.GetById(created.Id)!;
-        var eventEntity = _eventRepository.GetById(ev.Id)!;
+        var bookingEntity = (await _context.Bookings.FindAsync(created.Id))!;
+        var eventEntity = (await _context.Events.FindAsync(ev.Id))!;
 
         eventEntity.AvailableSeats.Should().Be(1);
 
         // Act
-        var rejectedBooking = bookingEntity.Reject();
-        _bookingRepository.Update(rejectedBooking);
+        bookingEntity.Reject();
         eventEntity.ReleaseSeats();
-        _eventRepository.Update(eventEntity);
+        await _context.SaveChangesAsync();
 
         // Assert
         var foundBooking = await _bookingService.GetBookingByIdAsync(created.Id);
         foundBooking.Status.Should().Be(BookingStatus.Rejected);
         foundBooking.ProcessedAt.Should().NotBeNull();
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(2);
+        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(2);
     }
 
     [Fact]
@@ -167,13 +186,12 @@ public class BookingServiceTests
         // Arrange
         var ev = await CreateTestEventAsync(totalSeats: 1);
         var firstBooking = await _bookingService.CreateBookingAsync(ev.Id);
-        var bookingEntity = _bookingRepository.GetById(firstBooking.Id)!;
-        var eventEntity = _eventRepository.GetById(ev.Id)!;
+        var bookingEntity = (await _context.Bookings.FindAsync(firstBooking.Id))!;
+        var eventEntity = (await _context.Events.FindAsync(ev.Id))!;
 
-        var rejectedBooking = bookingEntity.Reject();
-        _bookingRepository.Update(rejectedBooking);
+        bookingEntity.Reject();
         eventEntity.ReleaseSeats();
-        _eventRepository.Update(eventEntity);
+        await _context.SaveChangesAsync();
 
         // Act
         var secondBooking = await _bookingService.CreateBookingAsync(ev.Id);
@@ -183,7 +201,7 @@ public class BookingServiceTests
         secondBooking.Id.Should().NotBe(firstBooking.Id);
         secondBooking.EventId.Should().Be(ev.Id);
         secondBooking.Status.Should().Be(BookingStatus.Pending);
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(0);
+        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
     #endregion
 
@@ -203,9 +221,11 @@ public class BookingServiceTests
         var tasks = Enumerable.Range(0, concurrentRequests)
             .Select(_ => Task.Run(async () =>
             {
+                using var scope = _serviceProvider.CreateScope();
+                var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
                 try
                 {
-                    var booking = await _bookingService.CreateBookingAsync(ev.Id);
+                    var booking = await bookingService.CreateBookingAsync(ev.Id);
                     successfulBookings.Add(booking);
                 }
                 catch (NoAvailableSeatsException ex)
@@ -220,7 +240,7 @@ public class BookingServiceTests
         successfulBookings.Should().HaveCount(totalSeats);
         successfulBookings.Select(b => b.Id).Should().OnlyHaveUniqueItems();
         noSeatsExceptions.Should().HaveCount(concurrentRequests - totalSeats);
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(0);
+        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
 
     [Fact]
@@ -232,14 +252,19 @@ public class BookingServiceTests
 
         // Act
         var tasks = Enumerable.Range(0, totalSeats)
-            .Select(_ => Task.Run(() => _bookingService.CreateBookingAsync(ev.Id)));
+            .Select(_ => Task.Run(async () =>
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
+                return await bookingService.CreateBookingAsync(ev.Id);
+            }));
 
         var bookings = await Task.WhenAll(tasks);
 
         // Assert
         bookings.Should().HaveCount(totalSeats);
         bookings.Select(b => b.Id).Should().OnlyHaveUniqueItems();
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(0);
+        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
     #endregion
 
@@ -263,11 +288,12 @@ public class BookingServiceTests
         // Arrange
         var ev = await CreateTestEventAsync();
         var created = await _bookingService.CreateBookingAsync(ev.Id);
-        var entity = _bookingRepository.GetById(created.Id)!;
+        var entity = (await _context.Bookings.FindAsync(created.Id))!;
         // Act
-        var confirmedBooking = entity.Confirm();
-        _bookingRepository.Update(confirmedBooking);
+        entity.Confirm();
+        await _context.SaveChangesAsync();
         var found = await _bookingService.GetBookingByIdAsync(created.Id);
+
         // Assert
         found.Status.Should().Be(BookingStatus.Confirmed);
         found.ProcessedAt.Should().NotBeNull();
@@ -279,11 +305,12 @@ public class BookingServiceTests
         // Arrange
         var ev = await CreateTestEventAsync();
         var created = await _bookingService.CreateBookingAsync(ev.Id);
-        var entity = _bookingRepository.GetById(created.Id)!;
+        var entity = (await _context.Bookings.FindAsync(created.Id))!;
         // Act
-        var rejectedBooking = entity.Reject();
-        _bookingRepository.Update(rejectedBooking);
+        entity.Reject();
+        await _context.SaveChangesAsync();
         var found = await _bookingService.GetBookingByIdAsync(created.Id);
+
         // Assert
         found.Status.Should().Be(BookingStatus.Rejected);
         found.ProcessedAt.Should().NotBeNull();
