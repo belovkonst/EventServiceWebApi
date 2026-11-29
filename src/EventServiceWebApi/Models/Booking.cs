@@ -21,31 +21,23 @@ public class Booking
         CreatedAt = DateTime.UtcNow;
     }
 
-    private Booking(Guid id, Guid eventId, BookingStatus status, DateTime createdAt, DateTime? processedAt)
+    public void Confirm()
     {
-        Id = id;
-        EventId = eventId;
-        Status = status;
-        CreatedAt = createdAt;
-        ProcessedAt = processedAt;
+        SetFinalStatus(BookingStatus.Confirmed);
     }
 
-    public Booking Confirm()
+    public void Reject()
     {
-        return CreateWithFinalStatus(BookingStatus.Confirmed);
+        SetFinalStatus(BookingStatus.Rejected);
     }
 
-    public Booking Reject()
-    {
-        return CreateWithFinalStatus(BookingStatus.Rejected);
-    }
-
-    private Booking CreateWithFinalStatus(BookingStatus newStatus)
+    private void SetFinalStatus(BookingStatus newStatus)
     {
         if (Status != BookingStatus.Pending)
             throw new InvalidOperationException($"Cannot change status from {Status} to {newStatus}.");
 
-        return new Booking(Id, EventId, newStatus, CreatedAt, DateTime.UtcNow);
+        Status = newStatus;
+        ProcessedAt = DateTime.UtcNow;
     }
 }
 

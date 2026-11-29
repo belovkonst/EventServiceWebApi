@@ -1,22 +1,20 @@
-﻿using EventServiceWebApi.Application.Interfaces;
+﻿using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace EventServiceWebApi.Application.BackgroundServices;
 
 public class BookingProcessingService : BackgroundService
 {
-    private readonly IEventRepository _eventRepository;
-    private readonly IBookingRepository _bookingRepository;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<BookingProcessingService> _logger;
-    private readonly SemaphoreSlim _processingSemaphore = new(1, 1);
 
     private static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ProcessingDelay = TimeSpan.FromSeconds(2);
 
-    public BookingProcessingService(IEventRepository eventRepository, IBookingRepository bookingRepository, ILogger<BookingProcessingService> logger)
+    public BookingProcessingService(IServiceScopeFactory scopeFactory, ILogger<BookingProcessingService> logger)
     {
-        _eventRepository = eventRepository;
-        _bookingRepository = bookingRepository;
+        _scopeFactory = scopeFactory;
         _logger = logger;
     }
 
@@ -26,10 +24,20 @@ public class BookingProcessingService : BackgroundService
         {
             try
             {
-                var pendingBookings = _bookingRepository.GetPending().ToList();
-                _logger.LogDebug("Found pending bookings: {PendingBookingsCount}.", pendingBookings.Count);
+                List<Guid> pendingBookingIds;
 
-                var tasks = pendingBookings.Select(b => ProcessBookingAsync(b, stoppingToken));
+                using (var scope = _scopeFactory.CreateScope())
+                {
+                    var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                    pendingBookingIds = await context.Bookings
+                        .AsNoTracking()
+                        .Where(b => b.Status == BookingStatus.Pending)
+                        .Select(b => b.Id)
+                        .ToListAsync(stoppingToken);
+                }
+                _logger.LogDebug("Found pending bookings: {PendingBookingsCount}.", pendingBookingIds.Count);
+
+                var tasks = pendingBookingIds.Select(b => ProcessBookingAsync(b, stoppingToken));
                 await Task.WhenAll(tasks);
 
                 await Task.Delay(PollingInterval, stoppingToken);
@@ -46,34 +54,43 @@ public class BookingProcessingService : BackgroundService
         }
     }
 
-    private async Task ProcessBookingAsync(Booking booking, CancellationToken stoppingToken)
+    private async Task ProcessBookingAsync(Guid bookingId, CancellationToken stoppingToken)
     {
-        _logger.LogInformation("Started processing booking {BookingId} for event {EventId}.", booking.Id, booking.EventId);
-
+        _logger.LogInformation("Started processing booking {BookingId}.", bookingId);
         try
         {
             await Task.Delay(ProcessingDelay, stoppingToken);
-            await _processingSemaphore.WaitAsync(stoppingToken);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            return;
-        }
-
-        try
-        {
-            var ev = _eventRepository.GetById(booking.EventId);
-            if (ev == null)
+            using (var scope = _scopeFactory.CreateScope())
             {
-                var rejectedBooking = booking.Reject();
-                _bookingRepository.Update(rejectedBooking);
-                _logger.LogWarning("Event with id {EventId} was not found. Booking with id {BookingId} was rejected.", booking.EventId, booking.Id);
-                return;
-            }
+                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                
+                var booking = await context.Bookings.FindAsync([bookingId], stoppingToken);
+                if (booking == null)
+                {
+                    _logger.LogWarning("Booking with id {BookingId} was not found.", bookingId);
+                    return;
+                }
 
-            var confirmedBooking = booking.Confirm();
-            _bookingRepository.Update(confirmedBooking);
-            _logger.LogInformation("Booking with id {BookingId} was confirmed.", booking.Id);
+                if (booking.Status != BookingStatus.Pending)
+                {
+                    _logger.LogWarning("Booking with id {BookingId} is not in status \"Pending\".", bookingId);
+                    return;
+                }
+
+                var ev = await context.Events.FindAsync([booking.EventId], stoppingToken);
+                if (ev == null)
+                {
+                    booking.Reject();
+                    await context.SaveChangesAsync(stoppingToken);
+                    _logger.LogWarning("Event with id {EventId} was not found. Booking with id {BookingId} was rejected.", booking.EventId, booking.Id);
+                    return;
+                }
+
+                booking.Confirm();
+
+                await context.SaveChangesAsync(stoppingToken);
+                _logger.LogInformation("Booking with id {BookingId} was confirmed.", booking.Id);
+            }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -81,35 +98,8 @@ public class BookingProcessingService : BackgroundService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occurred while processing booking {BookingId}.", booking.Id);
-
-            try
-            {
-                var rejectedBooking = booking.Reject();
-                _bookingRepository.Update(rejectedBooking);
-
-                var ev = _eventRepository.GetById(booking.EventId);
-                if (ev != null)
-                {
-                    ev.ReleaseSeats();
-                    _eventRepository.Update(ev);
-                }
-            }
-            catch (Exception rollBackEx)
-            {
-                _logger.LogError(rollBackEx, "Error occurred while rejecting booking {BookingId}.", booking.Id);
-            }
+            _logger.LogError(ex, "Error occurred while processing booking {BookingId}.", bookingId);
         }
-        finally
-        {
-            _processingSemaphore.Release();
-        }
-    }
-
-    public override void Dispose()
-    {
-        base.Dispose();
-        _processingSemaphore.Dispose();
     }
 
 }
