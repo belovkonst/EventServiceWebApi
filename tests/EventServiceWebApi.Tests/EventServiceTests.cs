@@ -1,22 +1,39 @@
 ﻿using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.Application.Repositories;
 using EventServiceWebApi.Application.Services;
+using EventServiceWebApi.DataAccess;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Tests;
 
-public class EventServiceTests
+public class EventServiceTests : IDisposable
 {
-    private readonly EventService _eventService;
-    private readonly EventRepository _eventRepository;
+    private readonly IEventService _eventService;
+    private readonly ServiceProvider _serviceProvider;
+    private readonly IServiceScope _scope;
 
     public EventServiceTests()
     {
-        _eventRepository = new EventRepository();
-        _eventService = new EventService(_eventRepository, NullLogger<EventService>.Instance);
+        var dbName = Guid.NewGuid().ToString();
+        var services = new ServiceCollection();
+
+        services.AddDbContext<AppDbContext>(options =>
+        options.UseInMemoryDatabase(dbName));
+        services.AddLogging();
+        services.AddScoped<IEventService, EventService>();
+
+        _serviceProvider = services.BuildServiceProvider();
+        _scope = _serviceProvider.CreateScope();
+
+        _eventService = _scope.ServiceProvider.GetRequiredService<IEventService>();
+    }
+    public void Dispose()
+    {
+        _scope.Dispose();
+        _serviceProvider.Dispose();
     }
 
     #region GetAllAsync Tests
@@ -362,7 +379,7 @@ public class EventServiceTests
     #endregion
 
     #region Cancellation Tests
-    public static TheoryData<Func<EventService, CancellationToken, Task>> CancellableOperations => new()
+    public static TheoryData<Func<IEventService, CancellationToken, Task>> CancellableOperations => new()
     {
         (service, ct) => service.GetAllAsync(ct: ct),
         (service, ct) => service.GetByIdAsync(Guid.NewGuid(), ct),
@@ -373,7 +390,7 @@ public class EventServiceTests
 
     [Theory]
     [MemberData(nameof(CancellableOperations))]
-    public async Task AllMethods_CancelledToken_ShouldThrowOperationCanceledException(Func<EventService, CancellationToken, Task> operation)
+    public async Task AllMethods_CancelledToken_ShouldThrowOperationCanceledException(Func<IEventService, CancellationToken, Task> operation)
     {
         // Arrange
         var ct = new CancellationToken(canceled: true);

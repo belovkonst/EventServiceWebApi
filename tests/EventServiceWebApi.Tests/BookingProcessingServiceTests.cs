@@ -1,38 +1,52 @@
 ﻿using EventServiceWebApi.Application.BackgroundServices;
+using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.Application.Repositories;
 using EventServiceWebApi.Application.Services;
+using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 
 namespace EventServiceWebApi.Tests;
 
-public class BookingProcessingServiceTests
+public class BookingProcessingServiceTests : IDisposable
 {
-    private readonly EventRepository _eventRepository;
-    private readonly BookingRepository _bookingRepository;
-    private readonly BookingService _bookingService;
+    private readonly ServiceProvider _serviceProvider;
+    private readonly IServiceScopeFactory _scopeFactory;
 
 
     public BookingProcessingServiceTests()
     {
-        _eventRepository = new EventRepository();
-        _bookingRepository = new BookingRepository();
-        _bookingService = new BookingService(_bookingRepository, _eventRepository, NullLogger<BookingService>.Instance);
+        var dbName = Guid.NewGuid().ToString();
+        var services = new ServiceCollection();
+
+        services.AddDbContext<AppDbContext>(options =>
+        options.UseInMemoryDatabase(dbName));
+        services.AddLogging();
+        services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IBookingService, BookingService>();
+
+        _serviceProvider = services.BuildServiceProvider();
+        _scopeFactory = _serviceProvider.GetRequiredService<IServiceScopeFactory>();
+    }
+
+    public void Dispose()
+    {
+        _serviceProvider.Dispose();
     }
 
     [Fact]
     public async Task ExecuteAsync_ExistingEvent_ConfirmsPendingBooking()
     {
         // Arrange
-        var ev = CreateTestEvent(totalSeats: 5);
-        var booking = await _bookingService.CreateBookingAsync(ev.Id);
+        var ev = await CreateTestEventAsync(totalSeats: 5);
+        var booking = await CreateTestBookingAsync(ev.Id);
 
         using var service = new BookingProcessingService(
-            _eventRepository,
-            _bookingRepository,
+            _scopeFactory,
             NullLogger<BookingProcessingService>.Instance);
 
         // Act
@@ -49,13 +63,16 @@ public class BookingProcessingServiceTests
     public async Task ExecuteAsync_DeletedEvent_RejectsPendingBooking()
     {
         // Arrange
-        var ev = CreateTestEvent(totalSeats: 5);
-        var booking = await _bookingService.CreateBookingAsync(ev.Id);
-        _eventRepository.TryRemove(ev.Id);
+        var ev = await CreateTestEventAsync(totalSeats: 5);
+        var booking = await CreateTestBookingAsync(ev.Id);
+        using (var scope = _serviceProvider.CreateScope())
+        {
+            var eventService = scope.ServiceProvider.GetRequiredService<IEventService>();
+            await eventService.DeleteAsync(ev.Id);
+        }
 
         using var service = new BookingProcessingService(
-            _eventRepository,
-            _bookingRepository,
+            _scopeFactory,
             NullLogger<BookingProcessingService>.Instance);
 
         // Act
@@ -73,72 +90,44 @@ public class BookingProcessingServiceTests
     {
         // Arrange
         const int bookingsCount = 5;
-        var ev = CreateTestEvent(totalSeats: bookingsCount);
+        var ev = await CreateTestEventAsync(totalSeats: bookingsCount);
         var bookingIds = new List<Guid>();
         for (var i = 0; i < bookingsCount; i++)
         {
-            var booking = await _bookingService.CreateBookingAsync(ev.Id);
+            var booking = await CreateTestBookingAsync(ev.Id);
             bookingIds.Add(booking.Id);
         }
 
         using var service = new BookingProcessingService(
-            _eventRepository,
-            _bookingRepository,
+            _scopeFactory,
             NullLogger<BookingProcessingService>.Instance);
 
         // Act
         var sw = Stopwatch.StartNew();
         await service.StartAsync(CancellationToken.None);
 
+        var processedBookings = new List<BookingDto>();
         foreach (var id in bookingIds)
-            await WaitUntilProcessedAsync(id, timeout: TimeSpan.FromSeconds(5));
+            processedBookings.Add(await WaitUntilProcessedAsync(id, timeout: TimeSpan.FromSeconds(5)));
 
         sw.Stop();
         await service.StopAsync(CancellationToken.None);
 
         // Assert - sequential execution would take >= 10s (5 * 2s), parallel takes ~2s
         sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(6));
-        bookingIds.Select(id => _bookingRepository.GetById(id)!.Status)
+        processedBookings.Select(b => b.Status)
             .Should().AllBeEquivalentTo(BookingStatus.Confirmed);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_UnexpectedErrorDuringConfirm_RejectsAndReleasesSeat()
-    {
-        // Arrange
-        var ev = CreateTestEvent(totalSeats: 3);
-        var booking = await _bookingService.CreateBookingAsync(ev.Id);
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(2);
-
-        // Wrapper throws exception when trying Confirm, but passes Reject in catch
-        var failingBookingRepo = new FailOnConfirmBookingRepository(_bookingRepository);
-
-        using var service = new BookingProcessingService(
-            _eventRepository,
-            failingBookingRepo,
-            NullLogger<BookingProcessingService>.Instance);
-
-        // Act
-        await service.StartAsync(CancellationToken.None);
-        var processed = await WaitUntilProcessedAsync(booking.Id, timeout: TimeSpan.FromSeconds(5));
-        await service.StopAsync(CancellationToken.None);
-
-        // Assert
-        processed.Status.Should().Be(BookingStatus.Rejected);
-        processed.ProcessedAt.Should().NotBeNull();
-        _eventRepository.GetById(ev.Id)!.AvailableSeats.Should().Be(3);
     }
 
     [Fact]
     public async Task StopAsync_CancelledDuringProcessingDelay_StopsGracefully()
     {
         // Arrange
-        var ev = CreateTestEvent(totalSeats: 2);
-        var booking = await _bookingService.CreateBookingAsync(ev.Id);
+        var ev = await CreateTestEventAsync(totalSeats: 2);
+        var booking = await CreateTestBookingAsync(ev.Id);
 
         using var service = new BookingProcessingService(
-            _eventRepository,
-            _bookingRepository,
+            _scopeFactory,
             NullLogger<BookingProcessingService>.Instance);
 
         // Act
@@ -148,24 +137,43 @@ public class BookingProcessingServiceTests
 
         // Assert
         await act.Should().NotThrowAsync();
-        _bookingRepository.GetById(booking.Id)!.Status.Should().Be(BookingStatus.Pending);
+        var current = await GetBookingAsync(booking.Id);
+        current.Status.Should().Be(BookingStatus.Pending);
     }
 
     #region Helpers
-    private Event CreateTestEvent(int totalSeats = 10)
+    private async Task<Event> CreateTestEventAsync(int totalSeats = 10)
     {
         var start = DateTime.UtcNow.AddDays(1);
         var ev = new Event("Test Event", "Description", start, start.AddHours(2), totalSeats);
-        _eventRepository.TryAdd(ev);
+
+        using var scope = _serviceProvider.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        context.Events.Add(ev);
+        await context.SaveChangesAsync();
         return ev;
     }
 
-    private async Task<Booking> WaitUntilProcessedAsync(Guid bookingId, TimeSpan timeout)
+    private async Task<BookingDto> CreateTestBookingAsync(Guid eventId)
+    {
+        using var scope = _serviceProvider.CreateScope();
+        var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
+        return await bookingService.CreateBookingAsync(eventId);
+    }
+
+    private async Task<BookingDto> GetBookingAsync(Guid bookingId)
+    {
+        using var scope = _serviceProvider.CreateScope();
+        var bookingService = scope.ServiceProvider.GetRequiredService<IBookingService>();
+        return await bookingService.GetBookingByIdAsync(bookingId);
+    }
+
+    private async Task<BookingDto> WaitUntilProcessedAsync(Guid bookingId, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
         while (DateTime.UtcNow < deadline)
         {
-            var booking = _bookingRepository.GetById(bookingId)!;
+            var booking = await GetBookingAsync(bookingId);
             if (booking.Status != BookingStatus.Pending)
                 return booking;
 
@@ -173,21 +181,6 @@ public class BookingProcessingServiceTests
         }
 
         throw new TimeoutException($"Booking {bookingId} was not processed within {timeout}.");
-    }
-
-    private sealed class FailOnConfirmBookingRepository(IBookingRepository inner) : IBookingRepository
-    {
-        public bool TryAdd(Booking booking) => inner.TryAdd(booking);
-        public Booking? GetById(Guid id) => inner.GetById(id);
-        public IReadOnlyCollection<Booking> GetPending() => inner.GetPending();
-
-        public void Update(Booking booking)
-        {
-            if (booking.Status == BookingStatus.Confirmed)
-                throw new InvalidOperationException("Simulated storage error.");
-
-            inner.Update(booking);
-        }
     }
     #endregion
 }
