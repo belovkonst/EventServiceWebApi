@@ -6,9 +6,12 @@ public class Booking
 {
     public Guid Id { get; private init; }
     public Guid EventId { get; private init; }
+    public Event Event { get; private set; } = null!;
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private init; }
     public DateTime? ProcessedAt { get; private set; }
+
+    private Booking() { }
 
     public Booking(Guid eventId)
     {

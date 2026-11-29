@@ -12,6 +12,12 @@ public class Event
     public DateTime EndAt { get; private set; }
     public int TotalSeats { get; private set; }
     public int AvailableSeats => Volatile.Read(ref _availableSeats);
+    public ICollection<Booking> Bookings { get; private set; } = new List<Booking>();
+
+    private Event()
+    {
+        Title = null!;
+    }
 
     public Event(string title, string? description, DateTime startAt, DateTime endAt, int totalSeats, Guid? id = null)
     {
