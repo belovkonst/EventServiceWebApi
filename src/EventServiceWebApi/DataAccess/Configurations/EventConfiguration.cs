@@ -30,7 +30,6 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
             .IsRequired();
 
         builder.Property(e => e.AvailableSeats)
-            .HasField("_availableSeats")
             .IsRequired();
 
         builder.HasMany(e => e.Bookings)
