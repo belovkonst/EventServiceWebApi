@@ -36,7 +36,7 @@ public class BookingService : IBookingService
 
             var newBooking = new Booking(eventId);
             _context.Bookings.Add(newBooking);
-            
+
             await _context.SaveChangesAsync(ct);
 
             _logger.LogInformation("Booking with id {BookingId} was created.", newBooking.Id);

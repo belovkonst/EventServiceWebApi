@@ -63,7 +63,7 @@ public class BookingProcessingService : BackgroundService
             using (var scope = _scopeFactory.CreateScope())
             {
                 var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                
+
                 var booking = await context.Bookings.FindAsync([bookingId], stoppingToken);
                 if (booking == null)
                 {
