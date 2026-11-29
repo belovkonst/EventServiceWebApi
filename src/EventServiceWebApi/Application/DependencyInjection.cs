@@ -9,9 +9,9 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
-        services.AddSingleton<IEventService, EventService>();
+        services.AddScoped<IEventService, EventService>();
         services.AddSingleton<IEventRepository, EventRepository>();
-        services.AddSingleton<IBookingService, BookingService>();
+        services.AddScoped<IBookingService, BookingService>();
         services.AddSingleton<IBookingRepository, BookingRepository>();
 
         services.AddHostedService<BookingProcessingService>();

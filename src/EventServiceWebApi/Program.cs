@@ -1,4 +1,5 @@
 using EventServiceWebApi.Application;
+using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Presentation.Middlewares;
 using System.Reflection;
 
@@ -12,6 +13,7 @@ builder.Services.AddSwaggerGen(o =>
     o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFilename));
 });
 
+builder.Services.AddDataAccess(builder.Configuration);
 builder.Services.AddApplication();
 
 var app = builder.Build();

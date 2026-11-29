@@ -1,31 +1,36 @@
 ﻿using EventServiceWebApi.Application.DTOs.Common;
 using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
+using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
+using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Application.Services;
 
 public class EventService : IEventService
 {
-    private readonly IEventRepository _eventRepository;
+    private readonly AppDbContext _context;
     private readonly ILogger<EventService> _logger;
 
-    public EventService(IEventRepository eventRepository, ILogger<EventService> logger)
+    public EventService(AppDbContext context, ILogger<EventService> logger)
     {
-        _eventRepository = eventRepository;
+        _context = context;
         _logger = logger;
     }
 
-    public Task<PaginatedResultDto<EventDto>> GetAllAsync(EventQueryDto? query = null, CancellationToken ct = default)
+    public async Task<PaginatedResultDto<EventDto>> GetAllAsync(EventQueryDto? query = null, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
         query ??= new EventQueryDto();
-        IEnumerable<Event> allEvents = _eventRepository.GetAll().Select(e => e.GetSnapshot());
+        IQueryable<Event> allEvents = _context.Events.AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(query.Title))
-            allEvents = allEvents.Where(e => e.Title.Contains(query.Title, StringComparison.OrdinalIgnoreCase));
+        {
+            var title = query.Title.ToLower();
+            allEvents = allEvents.Where(e => e.Title.ToLower().Contains(title));
+        }
 
         if (query.From != null)
             allEvents = allEvents.Where(e => e.StartAt >= query.From.Value);
@@ -33,31 +38,32 @@ public class EventService : IEventService
         if (query.To != null)
             allEvents = allEvents.Where(e => e.EndAt <= query.To.Value);
 
-        var filteredEvents = allEvents.ToList();
-        var totalCount = filteredEvents.Count();
-        var eventsDtos = filteredEvents
+        var totalCount = await allEvents.CountAsync(ct);
+        var events = await allEvents
             .OrderBy(e => e.StartAt)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
-            .Select(MapToDto)
-            .ToList();
+            .ToListAsync(ct);
 
+        var eventsDtos = events.Select(MapToDto).ToList();
         var paginatedResult = new PaginatedResultDto<EventDto>(query.Page, query.PageSize, totalCount, eventsDtos);
-        return Task.FromResult<PaginatedResultDto<EventDto>>(paginatedResult);
+        return paginatedResult;
     }
 
-    public Task<EventDto?> GetByIdAsync(Guid id, CancellationToken ct = default)
+    public async Task<EventDto?> GetByIdAsync(Guid id, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        var ev = _eventRepository.GetById(id);
+        var ev = await _context.Events
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
         if (ev == null)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
 
-        return Task.FromResult<EventDto?>(MapToDto(ev));
+        return MapToDto(ev);
     }
 
-    public Task<EventDto> CreateAsync(CreateEventDto dto, CancellationToken ct = default)
+    public async Task<EventDto> CreateAsync(CreateEventDto dto, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -73,19 +79,20 @@ public class EventService : IEventService
             dto.TotalSeats.Value
             );
 
-        if (!_eventRepository.TryAdd(newEvent))
-            throw new InvalidOperationException($"Event with id {newEvent.Id} already exists.");
+        _context.Events.Add(newEvent);
+        await _context.SaveChangesAsync(ct);
+
 
         _logger.LogInformation("Event with id {EventId} was created.", newEvent.Id);
-        return Task.FromResult(MapToDto(newEvent));
+        return MapToDto(newEvent);
     }
 
-    public Task<EventDto?> UpdateAsync(Guid id, UpdateEventDto dto, CancellationToken ct = default)
+    public async Task<EventDto?> UpdateAsync(Guid id, UpdateEventDto dto, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
         CheckCommonRequiredFields(dto);
-        var existingEvent = _eventRepository.GetById(id);
+        var existingEvent = await _context.Events.FindAsync([id], ct);
         if (existingEvent == null)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
 
@@ -95,35 +102,37 @@ public class EventService : IEventService
             dto.StartAt!.Value,
             dto.EndAt!.Value
             );
-        _eventRepository.Update(existingEvent);
+        await _context.SaveChangesAsync(ct);
 
         _logger.LogInformation("Event with id {EventId} was updated.", id);
-        return Task.FromResult<EventDto?>(MapToDto(existingEvent));
+        return MapToDto(existingEvent);
     }
 
-    public Task DeleteAsync(Guid id, CancellationToken ct = default)
+    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        if (!_eventRepository.TryRemove(id))
+        var existingEvent = await _context.Events.FindAsync([id], ct);
+        if (existingEvent == null)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
 
+        _context.Events.Remove(existingEvent);
+        await _context.SaveChangesAsync(ct);
+
         _logger.LogInformation("Event with id {EventId} was deleted.", id);
-        return Task.CompletedTask;
     }
 
     private static EventDto MapToDto(Event ev)
     {
-        var snapshot = ev.GetSnapshot();
         return new EventDto()
         {
-            Id = snapshot.Id,
-            Title = snapshot.Title,
-            Description = snapshot.Description,
-            StartAt = snapshot.StartAt,
-            EndAt = snapshot.EndAt,
-            TotalSeats = snapshot.TotalSeats,
-            AvailableSeats = snapshot.AvailableSeats
+            Id = ev.Id,
+            Title = ev.Title,
+            Description = ev.Description,
+            StartAt = ev.StartAt,
+            EndAt = ev.EndAt,
+            TotalSeats = ev.TotalSeats,
+            AvailableSeats = ev.AvailableSeats
         };
     }
 
