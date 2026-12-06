@@ -1,5 +1,5 @@
 ﻿# Event Service Web API
-A RESTful Web API built with ASP.NET Core for scheduling and managing events. The service provides endpoints to create, retrieve, update, and delete events with date validation.
+A RESTful Web API built with ASP.NET Core and Entity Framework Core (PostgreSQL) for scheduling and managing events. The service provides endpoints to create, retrieve, update, and delete events with date validation.
 
 ## Endpoints
 
@@ -69,23 +69,22 @@ The `GET /events` endpoint supports optional query parameters for filtering and 
 * `Pending` — Booking has been created and is awaiting processing.
 * `Confirmed` — Booking has been confirmed.
 * `Rejected` — Booking has been rejected.
-### Synchronization Primitives & Thread Safety
-To prevent overbooking and race conditions under concurrent requests, the application uses the following synchronization primitives:
+### Persistence & Concurrency
+Events and bookings are persisted in **PostgreSQL** via **Entity Framework Core** (`AppDbContext` with Fluent API configurations in `DataAccess/Configurations`). To prevent overbooking and ensure thread-safe database access under concurrent requests:
 
-* **`Lock` in `BookingService.CreateBookingAsync`** — Protects the critical section containing the atomic sequence: fetch event → check & reserve seat (`TryReserveSeats()`) → update event repository → create & store booking. This ensures that only one thread can reserve a seat and create a booking at a time, preventing overbooking. Read operations (`GetBookingByIdAsync`) remain lock-free.
-* **`SemaphoreSlim(1, 1)` + `Task.WhenAll` in `BookingProcessingService`** — Pending bookings are processed in parallel via `Task.WhenAll` so external processing delays (`ProcessingDelay`) run concurrently. `SemaphoreSlim.WaitAsync(stoppingToken)` is used instead of `lock` (since `lock` cannot span `await`) to serialize repository reads/writes during confirmation, rejection, and seat release, and is always released in a `finally` block.
-* **`Interlocked.CompareExchange`, `Volatile.Read`, and `Lock` in `Event`** — `TryReserveSeats()` and `ReleaseSeats()` update `_availableSeats` atomically with a lock-free CAS loop, while `Lock` ensures consistent updates (`Update()`) and torn-free snapshots (`GetSnapshot()`) of event details.
-* **`ConcurrentDictionary` in `EventRepository` and `BookingRepository`** — Provides thread-safe in-memory storage across services and background workers.
+* **`static SemaphoreSlim(1, 1)` in `BookingService.CreateBookingAsync`** — Serializes the critical section across concurrent `Scoped` service instances: fetch event via `AppDbContext` → check & reserve seat (`TryReserveSeats()`) → add new `Booking` → `SaveChangesAsync()`. The semaphore is released in a `finally` block.
+* **Lock-free reads with `AsNoTracking()`** — Read operations (`EventService.GetAllAsync`, `EventService.GetByIdAsync`, `BookingService.GetBookingByIdAsync`) use `AsNoTracking()` and do not acquire the semaphore.
+* **Scoped service lifetimes** — `EventService` and `BookingService` are registered as `Scoped` in DI alongside `AppDbContext`.
 
 ### Background Processing
 Bookings are processed asynchronously and in parallel by `BookingProcessingService` (`BackgroundService`):
-1. Every `PollingInterval` (5 seconds), the service fetches all `Pending` bookings from `IBookingRepository`.
-2. All pending bookings are launched in parallel using `Task.WhenAll`.
-3. For each booking, `ProcessBookingAsync` logs the start of processing and simulates an external call (`ProcessingDelay`, 2 seconds) **before** acquiring the semaphore.
-4. Inside the `SemaphoreSlim` critical section:
-   * If the event still exists in `IEventRepository`, the booking transitions to `Confirmed`, `ProcessedAt` is set, and the booking is saved.
-   * If the event was deleted before processing, the booking transitions to `Rejected` with a warning log.
-   * If an unexpected exception occurs, the booking is marked `Rejected`, the reserved seat is returned via `Event.ReleaseSeats()`, and both repositories are updated.
+1. Every `PollingInterval` (5 seconds), the service opens a short-lived DI scope via `IServiceScopeFactory`, queries `AppDbContext.Bookings` (`AsNoTracking()`) for IDs of all `Pending` bookings, and disposes the scope.
+2. All pending booking IDs are launched in parallel using `Task.WhenAll`.
+3. For each booking ID, `ProcessBookingAsync` logs the start of processing, awaits `ProcessingDelay` (2 seconds), and then opens a dedicated DI scope with its own `AppDbContext`:
+   * Loads the booking and verifies that it still exists and has `Pending` status.
+   * If the event still exists in `AppDbContext.Events`, confirms the booking (`booking.Confirm()`, setting `ProcessedAt`) and calls `SaveChangesAsync()`.
+   * If the event was deleted before processing, rejects the booking (`booking.Reject()`, setting `ProcessedAt`) and calls `SaveChangesAsync()`.
+   * Unexpected errors during processing are logged without stopping the background worker.
 
 ### Overbooking Scenario Example
 1. **Create an event with 3 seats:**
@@ -155,25 +154,51 @@ All unhandled exceptions and validation errors return a standardized JSON respon
 
 ## Getting Started
 
+### Prerequisites
+* [.NET 10 SDK](https://dotnet.microsoft.com/download)
+* **PostgreSQL** (a running local PostgreSQL instance or Docker container)
+
+### Database Configuration
+The default PostgreSQL connection string is configured in `src/EventServiceWebApi/appsettings.json`:
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Host=localhost;Port=5432;Database=eventapi;Username=postgres;Password=postgres"
+  }
+}
+```
+
+If your local PostgreSQL server uses different credentials or port, update `ConnectionStrings:DefaultConnection` in `appsettings.json` or override it locally via .NET User Secrets:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=eventapi;Username=postgres;Password=<your-password>" --project src/EventServiceWebApi
+```
+
+> **Automatic Schema Creation:** On application startup, `Program.cs` calls `db.Database.EnsureCreated()`. If the `eventapi` database or the `events` and `bookings` tables do not exist yet, EF Core creates them automatically—no manual migrations are required.
+
+### Setup & Run
+
 1. **Clone the repository:**
    ```bash
    git clone <repository-url>
    cd EventServiceWebApi
    ```
-   
-2. **Build the solution:**   
+
+2. **Build the solution:**
    ```bash
    dotnet build
    ```
-   
-3. **Run the tests:**   
+
+3. **Run the tests:**
    ```bash
    dotnet test
    ```
+   Unit tests use the **EF Core InMemory provider** (`Microsoft.EntityFrameworkCore.InMemory`) with an isolated in-memory database per test instance, so running `dotnet test` does **not** require a running PostgreSQL server.
 
-4. **Run the application:**   
+4. **Run the application:**
    ```bash
    dotnet run --project src/EventServiceWebApi
    ```
-   
-5. **Open [http://localhost:5115/swagger](http://localhost:5115/swagger) in your browser to explore the API** 
+
+5. **Open [http://localhost:5115/swagger](http://localhost:5115/swagger) in your browser to explore the API.**

@@ -6,9 +6,12 @@ public class Booking
 {
     public Guid Id { get; private init; }
     public Guid EventId { get; private init; }
+    public Event Event { get; private set; } = null!;
     public BookingStatus Status { get; private set; }
     public DateTime CreatedAt { get; private init; }
     public DateTime? ProcessedAt { get; private set; }
+
+    private Booking() { }
 
     public Booking(Guid eventId)
     {
@@ -18,31 +21,23 @@ public class Booking
         CreatedAt = DateTime.UtcNow;
     }
 
-    private Booking(Guid id, Guid eventId, BookingStatus status, DateTime createdAt, DateTime? processedAt)
+    public void Confirm()
     {
-        Id = id;
-        EventId = eventId;
-        Status = status;
-        CreatedAt = createdAt;
-        ProcessedAt = processedAt;
+        SetFinalStatus(BookingStatus.Confirmed);
     }
 
-    public Booking Confirm()
+    public void Reject()
     {
-        return CreateWithFinalStatus(BookingStatus.Confirmed);
+        SetFinalStatus(BookingStatus.Rejected);
     }
 
-    public Booking Reject()
-    {
-        return CreateWithFinalStatus(BookingStatus.Rejected);
-    }
-
-    private Booking CreateWithFinalStatus(BookingStatus newStatus)
+    private void SetFinalStatus(BookingStatus newStatus)
     {
         if (Status != BookingStatus.Pending)
             throw new InvalidOperationException($"Cannot change status from {Status} to {newStatus}.");
 
-        return new Booking(Id, EventId, newStatus, CreatedAt, DateTime.UtcNow);
+        Status = newStatus;
+        ProcessedAt = DateTime.UtcNow;
     }
 }
 

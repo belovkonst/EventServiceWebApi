@@ -1,4 +1,5 @@
 using EventServiceWebApi.Application;
+using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Presentation.Middlewares;
 using System.Reflection;
 
@@ -12,9 +13,16 @@ builder.Services.AddSwaggerGen(o =>
     o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFilename));
 });
 
+builder.Services.AddDataAccess(builder.Configuration);
 builder.Services.AddApplication();
 
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.EnsureCreated();
+}
 
 // Configure the HTTP request pipeline.
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();
