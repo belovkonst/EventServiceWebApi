@@ -3,6 +3,7 @@ using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
 using EventServiceWebApi.DataAccess;
+using EventServiceWebApi.DataAccess.Repositories;
 using EventServiceWebApi.Models;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,8 @@ public class BookingProcessingServiceTests : IDisposable
         services.AddLogging();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IBookingService, BookingService>();
+        services.AddScoped<IEventRepository, EventRepository>();
+        services.AddScoped<IBookingRepository, BookingRepository>();
 
         _serviceProvider = services.BuildServiceProvider();
         _scopeFactory = _serviceProvider.GetRequiredService<IServiceScopeFactory>();

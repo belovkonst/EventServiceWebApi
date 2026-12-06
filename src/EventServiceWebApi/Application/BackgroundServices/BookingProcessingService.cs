@@ -1,6 +1,5 @@
-﻿using EventServiceWebApi.DataAccess;
+﻿using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Models;
-using Microsoft.EntityFrameworkCore;
 
 namespace EventServiceWebApi.Application.BackgroundServices;
 
@@ -24,20 +23,16 @@ public class BookingProcessingService : BackgroundService
         {
             try
             {
-                List<Guid> pendingBookingIds;
+                IReadOnlyList<Booking> pendingBookings;
 
                 using (var scope = _scopeFactory.CreateScope())
                 {
-                    var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    pendingBookingIds = await context.Bookings
-                        .AsNoTracking()
-                        .Where(b => b.Status == BookingStatus.Pending)
-                        .Select(b => b.Id)
-                        .ToListAsync(stoppingToken);
+                    var bookingRepository = scope.ServiceProvider.GetRequiredService<IBookingRepository>();
+                    pendingBookings = await bookingRepository.GetPendingAsync(stoppingToken);                        
                 }
-                _logger.LogDebug("Found pending bookings: {PendingBookingsCount}.", pendingBookingIds.Count);
+                _logger.LogDebug("Found pending bookings: {PendingBookingsCount}.", pendingBookings.Count);
 
-                var tasks = pendingBookingIds.Select(b => ProcessBookingAsync(b, stoppingToken));
+                var tasks = pendingBookings.Select(b => ProcessBookingAsync(b.Id, stoppingToken));
                 await Task.WhenAll(tasks);
 
                 await Task.Delay(PollingInterval, stoppingToken);
@@ -62,9 +57,9 @@ public class BookingProcessingService : BackgroundService
             await Task.Delay(ProcessingDelay, stoppingToken);
             using (var scope = _scopeFactory.CreateScope())
             {
-                var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var bookingRepository = scope.ServiceProvider.GetRequiredService<IBookingRepository>();
 
-                var booking = await context.Bookings.FindAsync([bookingId], stoppingToken);
+                var booking = await bookingRepository.GetByIdAsync(bookingId, stoppingToken);
                 if (booking == null)
                 {
                     _logger.LogWarning("Booking with id {BookingId} was not found.", bookingId);
@@ -77,18 +72,18 @@ public class BookingProcessingService : BackgroundService
                     return;
                 }
 
-                var ev = await context.Events.FindAsync([booking.EventId], stoppingToken);
+                var eventRepository = scope.ServiceProvider.GetRequiredService<IEventRepository>();
+                var ev = await eventRepository.GetByIdAsync(booking.EventId, stoppingToken);
                 if (ev == null)
                 {
                     booking.Reject();
-                    await context.SaveChangesAsync(stoppingToken);
+                    await bookingRepository.UpdateAsync(booking, stoppingToken);
                     _logger.LogWarning("Event with id {EventId} was not found. Booking with id {BookingId} was rejected.", booking.EventId, booking.Id);
                     return;
                 }
 
                 booking.Confirm();
-
-                await context.SaveChangesAsync(stoppingToken);
+                await bookingRepository.UpdateAsync(booking, stoppingToken);
                 _logger.LogInformation("Booking with id {BookingId} was confirmed.", booking.Id);
             }
         }

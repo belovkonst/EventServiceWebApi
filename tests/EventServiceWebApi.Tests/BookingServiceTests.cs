@@ -4,6 +4,7 @@ using EventServiceWebApi.Application.Exceptions;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
 using EventServiceWebApi.DataAccess;
+using EventServiceWebApi.DataAccess.Repositories;
 using EventServiceWebApi.Models;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -31,6 +32,8 @@ public class BookingServiceTests : IDisposable
         services.AddLogging();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IBookingService, BookingService>();
+        services.AddScoped<IEventRepository, EventRepository>();
+        services.AddScoped<IBookingRepository, BookingRepository>();
 
         _serviceProvider = services.BuildServiceProvider();
         _scope = _serviceProvider.CreateScope();
@@ -237,10 +240,12 @@ public class BookingServiceTests : IDisposable
         await Task.WhenAll(tasks);
 
         // Assert
+        using var assertScope = _serviceProvider.CreateScope();
+        var eventService = assertScope.ServiceProvider.GetRequiredService<IEventService>();
         successfulBookings.Should().HaveCount(totalSeats);
         successfulBookings.Select(b => b.Id).Should().OnlyHaveUniqueItems();
         noSeatsExceptions.Should().HaveCount(concurrentRequests - totalSeats);
-        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
+        (await eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
 
     [Fact]
@@ -262,9 +267,11 @@ public class BookingServiceTests : IDisposable
         var bookings = await Task.WhenAll(tasks);
 
         // Assert
+        using var assertScope = _serviceProvider.CreateScope();
+        var eventService = assertScope.ServiceProvider.GetRequiredService<IEventService>();
         bookings.Should().HaveCount(totalSeats);
         bookings.Select(b => b.Id).Should().OnlyHaveUniqueItems();
-        (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
+        (await eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
     #endregion
 

@@ -1,21 +1,21 @@
 ﻿using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.Exceptions;
 using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
-using Microsoft.EntityFrameworkCore;
 
 namespace EventServiceWebApi.Application.Services;
 
 public class BookingService : IBookingService
 {
     private static readonly SemaphoreSlim _bookingSemaphore = new(1, 1);
-    private readonly AppDbContext _context;
+    private readonly IBookingRepository _bookingRepository;
+    private readonly IEventRepository _eventRepository;
     private readonly ILogger<BookingService> _logger;
 
-    public BookingService(AppDbContext context, ILogger<BookingService> logger)
+    public BookingService(IBookingRepository bookingRepository, IEventRepository eventRepository, ILogger<BookingService> logger)
     {
-        _context = context;
+        _bookingRepository = bookingRepository;
+        _eventRepository = eventRepository;
         _logger = logger;
     }
 
@@ -27,17 +27,17 @@ public class BookingService : IBookingService
 
         try
         {
-            var ev = await _context.Events.FindAsync([eventId], ct);
+            var ev = await _eventRepository.GetByIdAsync(eventId, ct);
             if (ev == null)
                 throw new KeyNotFoundException($"Event with id {eventId} was not found.");
 
             if (!ev.TryReserveSeats())
                 throw new NoAvailableSeatsException();
 
+            await _eventRepository.UpdateAsync(ev, ct);
+            
             var newBooking = new Booking(eventId);
-            _context.Bookings.Add(newBooking);
-
-            await _context.SaveChangesAsync(ct);
+            await _bookingRepository.AddAsync(newBooking, ct);
 
             _logger.LogInformation("Booking with id {BookingId} was created.", newBooking.Id);
             return MapToDto(newBooking);
@@ -52,9 +52,7 @@ public class BookingService : IBookingService
     {
         ct.ThrowIfCancellationRequested();
 
-        var booking = await _context.Bookings
-            .AsNoTracking()
-            .FirstOrDefaultAsync(b => b.Id == bookingId, ct);
+        var booking = await _bookingRepository.GetByIdAsync(bookingId, ct);
         if (booking == null)
             throw new KeyNotFoundException($"Booking with id {bookingId} was not found.");
 
