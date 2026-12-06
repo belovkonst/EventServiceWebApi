@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 
-namespace EventServiceWebApi.Tests;
+namespace EventServiceWebApi.UnitTests;
 
 public class BookingProcessingServiceTests : IDisposable
 {

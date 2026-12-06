@@ -6,6 +6,7 @@
     <Project Path="src/EventServiceWebApi/EventServiceWebApi.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/EventServiceWebApi.Tests/EventServiceWebApi.Tests.csproj" />
+    <Project Path="tests/EventApi.IntegrationTests/EventServiceWebApi.IntegrationTests.csproj" Id="e9d11df9-eec7-43b3-82e0-9a44ea0146b2" />
+    <Project Path="tests/EventServiceWebApi.Tests/EventServiceWebApi.UnitTests.csproj" />
   </Folder>
 </Solution>

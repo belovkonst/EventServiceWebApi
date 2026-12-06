@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel.DataAnnotations;
 
-namespace EventServiceWebApi.Tests;
+namespace EventServiceWebApi.UnitTests;
 
 public class EventServiceTests : IDisposable
 {
