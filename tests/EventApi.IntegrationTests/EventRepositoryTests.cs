@@ -431,6 +431,21 @@ public class EventRepositoryTests : IAsyncLifetime
         Assert.Equal(newEvent.TotalSeats - reserveSeatsCount, foundEvent.AvailableSeats);
         Assert.Equal(1, await verifyContext.Events.CountAsync());
     }
+
+    [Fact]
+    public async Task UpdateAsync_NonExistentEvent_ShouldThrowDbUpdateConcurrencyException()
+    {
+        // Arrange
+        var nonExistentEvent = GenerateEvent();
+        await using var context = _fixture.CreateContext();
+        var repository = new EventRepository(context);
+
+        // Act
+        var act = () => repository.UpdateAsync(nonExistentEvent);
+
+        // Assert
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(act);
+    }
     #endregion
 
     #region DeleteAsync Tests
