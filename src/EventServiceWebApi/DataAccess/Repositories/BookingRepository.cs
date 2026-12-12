@@ -25,7 +25,7 @@ public class BookingRepository : IBookingRepository
             .OrderBy(b => b.CreatedAt)
             .ToListAsync(ct);
     }
-    
+
     public async Task AddAsync(Booking newBooking, CancellationToken ct = default)
     {
         _db.Bookings.Add(newBooking);

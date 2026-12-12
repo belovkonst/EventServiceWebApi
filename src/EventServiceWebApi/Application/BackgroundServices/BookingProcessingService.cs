@@ -28,7 +28,7 @@ public class BookingProcessingService : BackgroundService
                 using (var scope = _scopeFactory.CreateScope())
                 {
                     var bookingRepository = scope.ServiceProvider.GetRequiredService<IBookingRepository>();
-                    pendingBookings = await bookingRepository.GetPendingAsync(stoppingToken);                        
+                    pendingBookings = await bookingRepository.GetPendingAsync(stoppingToken);
                 }
                 _logger.LogDebug("Found pending bookings: {PendingBookingsCount}.", pendingBookings.Count);
 

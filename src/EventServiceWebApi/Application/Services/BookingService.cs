@@ -35,7 +35,7 @@ public class BookingService : IBookingService
                 throw new NoAvailableSeatsException();
 
             await _eventRepository.UpdateAsync(ev, ct);
-            
+
             var newBooking = new Booking(eventId);
             await _bookingRepository.AddAsync(newBooking, ct);
 
