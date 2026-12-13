@@ -2,12 +2,13 @@
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
 using EventServiceWebApi.DataAccess;
+using EventServiceWebApi.DataAccess.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.ComponentModel.DataAnnotations;
 
-namespace EventServiceWebApi.Tests;
+namespace EventServiceWebApi.UnitTests;
 
 public class EventServiceTests : IDisposable
 {
@@ -24,6 +25,7 @@ public class EventServiceTests : IDisposable
         options.UseInMemoryDatabase(dbName));
         services.AddLogging();
         services.AddScoped<IEventService, EventService>();
+        services.AddScoped<IEventRepository, EventRepository>();
 
         _serviceProvider = services.BuildServiceProvider();
         _scope = _serviceProvider.CreateScope();

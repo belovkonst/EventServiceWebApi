@@ -70,20 +70,20 @@ The `GET /events` endpoint supports optional query parameters for filtering and 
 * `Confirmed` — Booking has been confirmed.
 * `Rejected` — Booking has been rejected.
 ### Persistence & Concurrency
-Events and bookings are persisted in **PostgreSQL** via **Entity Framework Core** (`AppDbContext` with Fluent API configurations in `DataAccess/Configurations`). To prevent overbooking and ensure thread-safe database access under concurrent requests:
+Events and bookings are persisted in **PostgreSQL** via **Entity Framework Core** (`AppDbContext` with Fluent API configurations in `DataAccess/Configurations`). Data access is encapsulated in the repository layer (`IEventRepository` / `EventRepository` and `IBookingRepository` / `BookingRepository` in `DataAccess/Repositories`), so application services interact with the database exclusively through repository interfaces. To prevent overbooking and ensure thread-safe database access under concurrent requests:
 
-* **`static SemaphoreSlim(1, 1)` in `BookingService.CreateBookingAsync`** — Serializes the critical section across concurrent `Scoped` service instances: fetch event via `AppDbContext` → check & reserve seat (`TryReserveSeats()`) → add new `Booking` → `SaveChangesAsync()`. The semaphore is released in a `finally` block.
-* **Lock-free reads with `AsNoTracking()`** — Read operations (`EventService.GetAllAsync`, `EventService.GetByIdAsync`, `BookingService.GetBookingByIdAsync`) use `AsNoTracking()` and do not acquire the semaphore.
-* **Scoped service lifetimes** — `EventService` and `BookingService` are registered as `Scoped` in DI alongside `AppDbContext`.
+* **`static SemaphoreSlim(1, 1)` in `BookingService.CreateBookingAsync`** — Serializes the critical section across concurrent `Scoped` service instances: fetch event via `IEventRepository.GetByIdAsync()` → check & reserve seat (`TryReserveSeats()`) → persist updated event via `IEventRepository.UpdateAsync()` → save new `Booking` via `IBookingRepository.AddAsync()`. The semaphore is released in a `finally` block.
+* **Lock-free reads with `AsNoTracking()`** — Read queries (`EventRepository.GetAllAsync`, `BookingRepository.GetPendingAsync`) use `AsNoTracking()` and do not acquire the semaphore.
+* **Scoped service lifetimes** — `EventService`, `BookingService`, `EventRepository`, and `BookingRepository` are registered as `Scoped` in DI alongside `AppDbContext`.
 
 ### Background Processing
 Bookings are processed asynchronously and in parallel by `BookingProcessingService` (`BackgroundService`):
-1. Every `PollingInterval` (5 seconds), the service opens a short-lived DI scope via `IServiceScopeFactory`, queries `AppDbContext.Bookings` (`AsNoTracking()`) for IDs of all `Pending` bookings, and disposes the scope.
+1. Every `PollingInterval` (5 seconds), the service opens a short-lived DI scope via `IServiceScopeFactory`, resolves `IBookingRepository`, queries all `Pending` bookings via `GetPendingAsync()`, and disposes the scope.
 2. All pending booking IDs are launched in parallel using `Task.WhenAll`.
-3. For each booking ID, `ProcessBookingAsync` logs the start of processing, awaits `ProcessingDelay` (2 seconds), and then opens a dedicated DI scope with its own `AppDbContext`:
-   * Loads the booking and verifies that it still exists and has `Pending` status.
-   * If the event still exists in `AppDbContext.Events`, confirms the booking (`booking.Confirm()`, setting `ProcessedAt`) and calls `SaveChangesAsync()`.
-   * If the event was deleted before processing, rejects the booking (`booking.Reject()`, setting `ProcessedAt`) and calls `SaveChangesAsync()`.
+3. For each booking ID, `ProcessBookingAsync` logs the start of processing, awaits `ProcessingDelay` (2 seconds), and then opens a dedicated DI scope resolving `IBookingRepository` and `IEventRepository`:
+   * Loads the booking via `IBookingRepository.GetByIdAsync()` and verifies that it still exists and has `Pending` status.
+   * If the event still exists via `IEventRepository.GetByIdAsync()`, confirms the booking (`booking.Confirm()`, setting `ProcessedAt`) and persists via `IBookingRepository.UpdateAsync()`.
+   * If the event was deleted before processing, rejects the booking (`booking.Reject()`, setting `ProcessedAt`) and persists via `IBookingRepository.UpdateAsync()`.
    * Unexpected errors during processing are logged without stopping the background worker.
 
 ### Overbooking Scenario Example
@@ -157,6 +157,11 @@ All unhandled exceptions and validation errors return a standardized JSON respon
 ### Prerequisites
 * [.NET 10 SDK](https://dotnet.microsoft.com/download)
 * **PostgreSQL** (a running local PostgreSQL instance or Docker container)
+* **Docker** (Docker Desktop or Docker Engine) — required for running integration tests with Testcontainers
+* **EF Core CLI (`dotnet-ef`)** *(optional, for creating or applying migrations manually)*:
+  ```bash
+  dotnet tool install --global dotnet-ef
+  ```
 
 ### Database Configuration
 The default PostgreSQL connection string is configured in `src/EventServiceWebApi/appsettings.json`:
@@ -175,7 +180,25 @@ If your local PostgreSQL server uses different credentials or port, update `Conn
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=eventapi;Username=postgres;Password=<your-password>" --project src/EventServiceWebApi
 ```
 
-> **Automatic Schema Creation:** On application startup, `Program.cs` calls `db.Database.EnsureCreated()`. If the `eventapi` database or the `events` and `bookings` tables do not exist yet, EF Core creates them automatically—no manual migrations are required.
+### Database Migrations
+The database schema (`events` and `bookings` tables and the cascading foreign key `FK_bookings_events_EventId`) is managed via **Entity Framework Core Migrations** located in `src/EventServiceWebApi/DataAccess/Migrations`.
+
+On application startup, `Program.cs` calls `db.Database.Migrate()`, which automatically creates the database (if it does not exist) and applies any pending migrations.
+
+Useful EF Core CLI commands:
+
+* **Install EF Core CLI tool** (if not already installed):
+  ```bash
+  dotnet tool install --global dotnet-ef
+  ```
+* **Create a new migration:**
+  ```bash
+  dotnet ef migrations add <MigrationName> --project src/EventServiceWebApi -o DataAccess/Migrations
+  ```
+* **Apply migrations manually:**
+  ```bash
+  dotnet ef database update --project src/EventServiceWebApi
+  ```
 
 ### Setup & Run
 
@@ -190,11 +213,10 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Po
    dotnet build
    ```
 
-3. **Run the tests:**
+3. **Run all tests** *(requires a running **Docker** daemon for integration tests)*:
    ```bash
    dotnet test
    ```
-   Unit tests use the **EF Core InMemory provider** (`Microsoft.EntityFrameworkCore.InMemory`) with an isolated in-memory database per test instance, so running `dotnet test` does **not** require a running PostgreSQL server.
 
 4. **Run the application:**
    ```bash
@@ -202,3 +224,18 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Po
    ```
 
 5. **Open [http://localhost:5115/swagger](http://localhost:5115/swagger) in your browser to explore the API.**
+
+### Testing
+The solution includes two test projects:
+
+* **Unit tests (`tests/EventServiceWebApi.Tests/EventServiceWebApi.UnitTests.csproj`):**  
+  Use the **EF Core InMemory provider** (`Microsoft.EntityFrameworkCore.InMemory`) with an isolated in-memory database per test class. They do **not** require Docker or a running PostgreSQL server and can be run separately:
+  ```bash
+  dotnet test tests/EventServiceWebApi.Tests
+  ```
+
+* **Integration tests (`tests/EventApi.IntegrationTests/EventServiceWebApi.IntegrationTests.csproj`):**  
+  Run against a real **PostgreSQL** (`postgres:16-alpine`) container automatically managed by **Testcontainers** (`Testcontainers.PostgreSql`). **Docker must be running** before executing these tests. All integration tests share a single container via `PostgresFixture` (`IAsyncLifetime` + xUnit `ICollectionFixture`) and reset the database with `EnsureDeletedAsync()` + `MigrateAsync()` before each test. They verify EF Core migrations (tables, foreign keys, cascade delete, column length constraints) as well as all methods of `EventRepository` and `BookingRepository` (CRUD operations, all filter combinations, and pagination). They can be run separately:
+  ```bash
+  dotnet test tests/EventApi.IntegrationTests
+  ```

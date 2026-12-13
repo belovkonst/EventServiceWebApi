@@ -1,21 +1,19 @@
 ﻿using EventServiceWebApi.Application.DTOs.Common;
 using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.Models;
-using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Application.Services;
 
 public class EventService : IEventService
 {
-    private readonly AppDbContext _context;
+    private readonly IEventRepository _eventRepository;
     private readonly ILogger<EventService> _logger;
 
-    public EventService(AppDbContext context, ILogger<EventService> logger)
+    public EventService(IEventRepository eventRepository, ILogger<EventService> logger)
     {
-        _context = context;
+        _eventRepository = eventRepository;
         _logger = logger;
     }
 
@@ -24,28 +22,16 @@ public class EventService : IEventService
         ct.ThrowIfCancellationRequested();
 
         query ??= new EventQueryDto();
-        IQueryable<Event> allEvents = _context.Events.AsNoTracking();
+        var result = await _eventRepository.GetAllAsync(
+            query.Title,
+            query.From,
+            query.To,
+            query.Page,
+            query.PageSize,
+            ct);
 
-        if (!string.IsNullOrWhiteSpace(query.Title))
-        {
-            var title = query.Title.ToLower();
-            allEvents = allEvents.Where(e => e.Title.ToLower().Contains(title));
-        }
-
-        if (query.From != null)
-            allEvents = allEvents.Where(e => e.StartAt >= query.From.Value);
-
-        if (query.To != null)
-            allEvents = allEvents.Where(e => e.EndAt <= query.To.Value);
-
-        var totalCount = await allEvents.CountAsync(ct);
-        var events = await allEvents
-            .OrderBy(e => e.StartAt)
-            .Skip((query.Page - 1) * query.PageSize)
-            .Take(query.PageSize)
-            .ToListAsync(ct);
-
-        var eventsDtos = events.Select(MapToDto).ToList();
+        var totalCount = result.TotalCount;
+        var eventsDtos = result.Items.Select(MapToDto).ToList();
         var paginatedResult = new PaginatedResultDto<EventDto>(query.Page, query.PageSize, totalCount, eventsDtos);
         return paginatedResult;
     }
@@ -54,9 +40,7 @@ public class EventService : IEventService
     {
         ct.ThrowIfCancellationRequested();
 
-        var ev = await _context.Events
-            .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == id, ct);
+        var ev = await _eventRepository.GetByIdAsync(id, ct);
         if (ev == null)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
 
@@ -79,9 +63,7 @@ public class EventService : IEventService
             dto.TotalSeats.Value
             );
 
-        _context.Events.Add(newEvent);
-        await _context.SaveChangesAsync(ct);
-
+        await _eventRepository.AddAsync(newEvent, ct);
 
         _logger.LogInformation("Event with id {EventId} was created.", newEvent.Id);
         return MapToDto(newEvent);
@@ -92,7 +74,7 @@ public class EventService : IEventService
         ct.ThrowIfCancellationRequested();
 
         CheckCommonRequiredFields(dto);
-        var existingEvent = await _context.Events.FindAsync([id], ct);
+        var existingEvent = await _eventRepository.GetByIdAsync(id, ct);
         if (existingEvent == null)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
 
@@ -102,7 +84,7 @@ public class EventService : IEventService
             dto.StartAt!.Value,
             dto.EndAt!.Value
             );
-        await _context.SaveChangesAsync(ct);
+        await _eventRepository.UpdateAsync(existingEvent, ct);
 
         _logger.LogInformation("Event with id {EventId} was updated.", id);
         return MapToDto(existingEvent);
@@ -112,12 +94,9 @@ public class EventService : IEventService
     {
         ct.ThrowIfCancellationRequested();
 
-        var existingEvent = await _context.Events.FindAsync([id], ct);
-        if (existingEvent == null)
+        var deleted = await _eventRepository.DeleteAsync(id, ct);
+        if (!deleted)
             throw new KeyNotFoundException($"Event with id {id} was not found.");
-
-        _context.Events.Remove(existingEvent);
-        await _context.SaveChangesAsync(ct);
 
         _logger.LogInformation("Event with id {EventId} was deleted.", id);
     }
