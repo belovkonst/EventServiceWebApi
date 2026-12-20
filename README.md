@@ -80,10 +80,9 @@ Events and bookings are persisted in **PostgreSQL** via **Entity Framework Core*
 Bookings are processed asynchronously and in parallel by `BookingProcessingService` (`BackgroundService`):
 1. Every `PollingInterval` (5 seconds), the service opens a short-lived DI scope via `IServiceScopeFactory`, resolves `IBookingRepository`, queries all `Pending` bookings via `GetPendingAsync()`, and disposes the scope.
 2. All pending booking IDs are launched in parallel using `Task.WhenAll`.
-3. For each booking ID, `ProcessBookingAsync` logs the start of processing, awaits `ProcessingDelay` (2 seconds), and then opens a dedicated DI scope resolving `IBookingRepository` and `IEventRepository`:
-   * Loads the booking via `IBookingRepository.GetByIdAsync()` and verifies that it still exists and has `Pending` status.
-   * If the event still exists via `IEventRepository.GetByIdAsync()`, confirms the booking (`booking.Confirm()`, setting `ProcessedAt`) and persists via `IBookingRepository.UpdateAsync()`.
-   * If the event was deleted before processing, rejects the booking (`booking.Reject()`, setting `ProcessedAt`) and persists via `IBookingRepository.UpdateAsync()`.
+3. For each booking ID, `ProcessBookingAsync` logs the start of processing, awaits `ProcessingDelay` (2 seconds), and then opens a dedicated DI scope resolving `IBookingRepository`:
+   * Loads the booking via `IBookingRepository.GetByIdAsync()` and verifies that it still exists (bookings for deleted events are removed automatically via `ON DELETE CASCADE`) and has Pending status.
+   * Сonfirms the booking (`booking.Confirm()`, setting `ProcessedAt`) and persists via `IBookingRepository.UpdateAsync()`.
    * Unexpected errors during processing are logged without stopping the background worker.
 
 ### Overbooking Scenario Example

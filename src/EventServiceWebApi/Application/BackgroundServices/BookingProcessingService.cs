@@ -72,16 +72,6 @@ public class BookingProcessingService : BackgroundService
                     return;
                 }
 
-                var eventRepository = scope.ServiceProvider.GetRequiredService<IEventRepository>();
-                var ev = await eventRepository.GetByIdAsync(booking.EventId, stoppingToken);
-                if (ev == null)
-                {
-                    booking.Reject();
-                    await bookingRepository.UpdateAsync(booking, stoppingToken);
-                    _logger.LogWarning("Event with id {EventId} was not found. Booking with id {BookingId} was rejected.", booking.EventId, booking.Id);
-                    return;
-                }
-
                 booking.Confirm();
                 await bookingRepository.UpdateAsync(booking, stoppingToken);
                 _logger.LogInformation("Booking with id {BookingId} was confirmed.", booking.Id);

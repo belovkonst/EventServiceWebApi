@@ -63,32 +63,6 @@ public class BookingProcessingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ExecuteAsync_DeletedEvent_RejectsPendingBooking()
-    {
-        // Arrange
-        var ev = await CreateTestEventAsync(totalSeats: 5);
-        var booking = await CreateTestBookingAsync(ev.Id);
-        using (var scope = _serviceProvider.CreateScope())
-        {
-            var eventService = scope.ServiceProvider.GetRequiredService<IEventService>();
-            await eventService.DeleteAsync(ev.Id);
-        }
-
-        using var service = new BookingProcessingService(
-            _scopeFactory,
-            NullLogger<BookingProcessingService>.Instance);
-
-        // Act
-        await service.StartAsync(CancellationToken.None);
-        var processed = await WaitUntilProcessedAsync(booking.Id, timeout: TimeSpan.FromSeconds(5));
-        await service.StopAsync(CancellationToken.None);
-
-        // Assert
-        processed.Status.Should().Be(BookingStatus.Rejected);
-        processed.ProcessedAt.Should().NotBeNull();
-    }
-
-    [Fact]
     public async Task ExecuteAsync_MultiplePendingBookings_ProcessesInParallel()
     {
         // Arrange

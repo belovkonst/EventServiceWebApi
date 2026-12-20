@@ -48,6 +48,8 @@ public class BookingsController : ControllerBase
     /// <response code="404">Booking with the specified identifier was not found.</response>
     [HttpGet]
     [Route("{id:guid}")]
+    [ProducesResponseType(typeof(BookingDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BookingDto>> GetById(Guid id, CancellationToken ct)
     {
         var booking = await _bookingService.GetBookingByIdAsync(id, ct);
