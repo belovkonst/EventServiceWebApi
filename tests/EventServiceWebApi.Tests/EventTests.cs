@@ -1,7 +1,7 @@
 ﻿using EventServiceWebApi.Models;
 using FluentAssertions;
 
-namespace EventServiceWebApi.Tests;
+namespace EventServiceWebApi.UnitTests;
 
 public class EventTests
 {

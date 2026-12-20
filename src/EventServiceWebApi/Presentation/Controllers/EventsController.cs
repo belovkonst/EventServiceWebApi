@@ -26,7 +26,10 @@ public class EventsController : ControllerBase
     /// <param name="ct">Cancellation token to abort the request.</param>
     /// <returns>A paginated list of event details.</returns>
     /// <response code="200">The collection of events was successfully retrieved.</response>
+    /// <response code="400">The query payload is invalid.</response>
     [HttpGet]
+    [ProducesResponseType(typeof(PaginatedResultDto<EventDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PaginatedResultDto<EventDto>>> GetAll([FromQuery] EventQueryDto query, CancellationToken ct)
     {
         var events = await _eventService.GetAllAsync(query, ct);
@@ -43,6 +46,8 @@ public class EventsController : ControllerBase
     /// <response code="404">Event with the specified identifier was not found.</response>
     [HttpGet]
     [Route("{id:guid}")]
+    [ProducesResponseType(typeof(EventDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<EventDto>> GetById(Guid id, CancellationToken ct)
     {
         var ev = await _eventService.GetByIdAsync(id, ct);
@@ -58,6 +63,8 @@ public class EventsController : ControllerBase
     /// <response code="201">Event created successfully. Location header contains the URI to the created resource.</response>
     /// <response code="400">The provided payload is invalid (missing required fields or StartAt is greater than/equal to EndAt).</response>
     [HttpPost]
+    [ProducesResponseType(typeof(EventDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<EventDto>> Create([FromBody] CreateEventDto dto, CancellationToken ct)
     {
         var ev = await _eventService.CreateAsync(dto, ct);
@@ -76,6 +83,9 @@ public class EventsController : ControllerBase
     /// <response code="404">Event with the specified identifier was not found.</response>
     [HttpPut]
     [Route("{id:guid}")]
+    [ProducesResponseType(typeof(EventDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]    
     public async Task<ActionResult<EventDto>> UpdateById(Guid id, [FromBody] UpdateEventDto dto, CancellationToken ct)
     {
         var ev = await _eventService.UpdateAsync(id, dto, ct);
@@ -93,6 +103,8 @@ public class EventsController : ControllerBase
     /// <response code="404">Event with the specified identifier was not found.</response>
     [HttpDelete]
     [Route("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteById(Guid id, CancellationToken ct)
     {
         await _eventService.DeleteAsync(id, ct);

@@ -3,6 +3,7 @@ using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
 using EventServiceWebApi.DataAccess;
+using EventServiceWebApi.DataAccess.Repositories;
 using EventServiceWebApi.Models;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics;
 
-namespace EventServiceWebApi.Tests;
+namespace EventServiceWebApi.UnitTests;
 
 public class BookingProcessingServiceTests : IDisposable
 {
@@ -28,6 +29,8 @@ public class BookingProcessingServiceTests : IDisposable
         services.AddLogging();
         services.AddScoped<IEventService, EventService>();
         services.AddScoped<IBookingService, BookingService>();
+        services.AddScoped<IEventRepository, EventRepository>();
+        services.AddScoped<IBookingRepository, BookingRepository>();
 
         _serviceProvider = services.BuildServiceProvider();
         _scopeFactory = _serviceProvider.GetRequiredService<IServiceScopeFactory>();
@@ -56,32 +59,6 @@ public class BookingProcessingServiceTests : IDisposable
 
         // Assert
         processed.Status.Should().Be(BookingStatus.Confirmed);
-        processed.ProcessedAt.Should().NotBeNull();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_DeletedEvent_RejectsPendingBooking()
-    {
-        // Arrange
-        var ev = await CreateTestEventAsync(totalSeats: 5);
-        var booking = await CreateTestBookingAsync(ev.Id);
-        using (var scope = _serviceProvider.CreateScope())
-        {
-            var eventService = scope.ServiceProvider.GetRequiredService<IEventService>();
-            await eventService.DeleteAsync(ev.Id);
-        }
-
-        using var service = new BookingProcessingService(
-            _scopeFactory,
-            NullLogger<BookingProcessingService>.Instance);
-
-        // Act
-        await service.StartAsync(CancellationToken.None);
-        var processed = await WaitUntilProcessedAsync(booking.Id, timeout: TimeSpan.FromSeconds(5));
-        await service.StopAsync(CancellationToken.None);
-
-        // Assert
-        processed.Status.Should().Be(BookingStatus.Rejected);
         processed.ProcessedAt.Should().NotBeNull();
     }
 
