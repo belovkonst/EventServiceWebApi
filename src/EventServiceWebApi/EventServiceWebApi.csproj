@@ -21,4 +21,9 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\EventServiceWebApi.Application\EventServiceWebApi.Application.csproj" />
+    <ProjectReference Include="..\EventServiceWebApi.Infrastructure\EventServiceWebApi.Infrastructure.csproj" />
+  </ItemGroup>
+
 </Project>
