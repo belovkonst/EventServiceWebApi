@@ -1,4 +1,4 @@
-﻿using EventServiceWebApi.Models;
+﻿using EventServiceWebApi.Domain.Enums;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Application.DTOs.Bookings;

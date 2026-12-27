@@ -1,4 +1,4 @@
-﻿using EventServiceWebApi.Models;
+﻿using EventServiceWebApi.Domain.Entities;
 
 namespace EventServiceWebApi.Application.Interfaces;
 

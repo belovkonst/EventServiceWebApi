@@ -1,5 +1,6 @@
 ﻿using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.Models;
+using EventServiceWebApi.Domain.Entities;
+using EventServiceWebApi.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace EventServiceWebApi.DataAccess.Repositories;

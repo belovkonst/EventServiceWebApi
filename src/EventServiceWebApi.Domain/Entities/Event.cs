@@ -1,4 +1,4 @@
-﻿namespace EventServiceWebApi.Models;
+﻿namespace EventServiceWebApi.Domain.Entities;
 
 public class Event
 {

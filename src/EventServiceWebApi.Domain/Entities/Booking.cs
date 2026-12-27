@@ -1,6 +1,6 @@
-﻿using System.Text.Json.Serialization;
+﻿using EventServiceWebApi.Domain.Enums;
 
-namespace EventServiceWebApi.Models;
+namespace EventServiceWebApi.Domain.Entities;
 
 public class Booking
 {
@@ -39,12 +39,4 @@ public class Booking
         Status = newStatus;
         ProcessedAt = DateTime.UtcNow;
     }
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum BookingStatus
-{
-    Pending,
-    Confirmed,
-    Rejected
 }

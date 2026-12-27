@@ -1,8 +1,8 @@
-﻿namespace EventServiceWebApi.Application.Exceptions;
+﻿namespace EventServiceWebApi.Domain.Exceptions;
 
 public class NoAvailableSeatsException : Exception
 {
-    private const string DefaultMessage = "No available seats for this event";
+    private const string DefaultMessage = "No available seats for this event.";
 
     public NoAvailableSeatsException() : base(DefaultMessage)
     {

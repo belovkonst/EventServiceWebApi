@@ -1,7 +1,7 @@
 ﻿using EventServiceWebApi.Application.DTOs.Bookings;
-using EventServiceWebApi.Application.Exceptions;
+using EventServiceWebApi.Domain.Exceptions;
 using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.Models;
+using EventServiceWebApi.Domain.Entities;
 
 namespace EventServiceWebApi.Application.Services;
 
@@ -29,7 +29,7 @@ public class BookingService : IBookingService
         {
             var ev = await _eventRepository.GetByIdAsync(eventId, ct);
             if (ev == null)
-                throw new KeyNotFoundException($"Event with id {eventId} was not found.");
+                throw new EntityNotFoundException(nameof(Event), eventId);
 
             if (!ev.TryReserveSeats())
                 throw new NoAvailableSeatsException();
@@ -54,7 +54,7 @@ public class BookingService : IBookingService
 
         var booking = await _bookingRepository.GetByIdAsync(bookingId, ct);
         if (booking == null)
-            throw new KeyNotFoundException($"Booking with id {bookingId} was not found.");
+            throw new EntityNotFoundException(nameof(Booking), bookingId);
 
         return MapToDto(booking);
     }

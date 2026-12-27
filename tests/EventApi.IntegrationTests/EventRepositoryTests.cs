@@ -1,5 +1,5 @@
 ﻿using EventServiceWebApi.DataAccess.Repositories;
-using EventServiceWebApi.Models;
+using EventServiceWebApi.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace EventServiceWebApi.IntegrationTests;

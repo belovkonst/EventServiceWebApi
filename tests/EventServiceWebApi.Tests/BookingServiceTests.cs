@@ -1,11 +1,11 @@
 ﻿using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.DTOs.Events;
-using EventServiceWebApi.Application.Exceptions;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
 using EventServiceWebApi.DataAccess;
 using EventServiceWebApi.DataAccess.Repositories;
-using EventServiceWebApi.Models;
+using EventServiceWebApi.Domain.Enums;
+using EventServiceWebApi.Domain.Exceptions;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,19 +81,19 @@ public class BookingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateBookingAsync_NonExistentEvent_ShouldThrowKeyNotFoundException()
+    public async Task CreateBookingAsync_NonExistentEvent_ShouldThrowEntityNotFoundException()
     {
         // Arrange
         var nonExistentEventId = Guid.NewGuid();
         // Act
         var act = () => _bookingService.CreateBookingAsync(nonExistentEventId);
         // Assert
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Event with id {nonExistentEventId} was not found.");
     }
 
     [Fact]
-    public async Task CreateBookingAsync_DeletedEvent_ShouldThrowKeyNotFoundException()
+    public async Task CreateBookingAsync_DeletedEvent_ShouldThrowEntityNotFoundException()
     {
         // Arrange
         var ev = await CreateTestEventAsync();
@@ -101,7 +101,7 @@ public class BookingServiceTests : IDisposable
         // Act
         var act = () => _bookingService.CreateBookingAsync(ev.Id);
         // Assert
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Event with id {ev.Id} was not found.");
     }
     #endregion
@@ -156,7 +156,7 @@ public class BookingServiceTests : IDisposable
 
         // Assert
         await act.Should().ThrowAsync<NoAvailableSeatsException>()
-            .WithMessage("No available seats for this event");
+            .WithMessage("No available seats for this event.");
         (await _eventService.GetByIdAsync(ev.Id))!.AvailableSeats.Should().Be(0);
     }
 
@@ -324,14 +324,14 @@ public class BookingServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetBookingByIdAsync_NonExistentId_ShouldThrowKeyNotFoundException()
+    public async Task GetBookingByIdAsync_NonExistentId_ShouldThrowEntityNotFoundException()
     {
         // Arrange
         var nonExistentBookingId = Guid.NewGuid();
         // Act
         var act = () => _bookingService.GetBookingByIdAsync(nonExistentBookingId);
         // Assert
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Booking with id {nonExistentBookingId} was not found.");
     }
     #endregion

@@ -1,7 +1,8 @@
 ﻿using EventServiceWebApi.Application.DTOs.Common;
 using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
-using EventServiceWebApi.Models;
+using EventServiceWebApi.Domain.Entities;
+using EventServiceWebApi.Domain.Exceptions;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Application.Services;
@@ -42,7 +43,7 @@ public class EventService : IEventService
 
         var ev = await _eventRepository.GetByIdAsync(id, ct);
         if (ev == null)
-            throw new KeyNotFoundException($"Event with id {id} was not found.");
+            throw new EntityNotFoundException(nameof(Event), id);
 
         return MapToDto(ev);
     }
@@ -76,7 +77,7 @@ public class EventService : IEventService
         CheckCommonRequiredFields(dto);
         var existingEvent = await _eventRepository.GetByIdAsync(id, ct);
         if (existingEvent == null)
-            throw new KeyNotFoundException($"Event with id {id} was not found.");
+            throw new EntityNotFoundException(nameof(Event), id);
 
         existingEvent.Update(
             dto.Title,
@@ -96,7 +97,7 @@ public class EventService : IEventService
 
         var deleted = await _eventRepository.DeleteAsync(id, ct);
         if (!deleted)
-            throw new KeyNotFoundException($"Event with id {id} was not found.");
+            throw new EntityNotFoundException(nameof(Event), id);
 
         _logger.LogInformation("Event with id {EventId} was deleted.", id);
     }
