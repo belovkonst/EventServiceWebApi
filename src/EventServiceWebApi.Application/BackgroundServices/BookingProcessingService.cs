@@ -1,6 +1,9 @@
 ﻿using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Domain.Entities;
 using EventServiceWebApi.Domain.Enums;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace EventServiceWebApi.Application.BackgroundServices;
 

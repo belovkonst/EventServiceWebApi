@@ -41,6 +41,9 @@ builder.Services.AddSwaggerGen(o =>
 {
     var xmlFilename = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFilename));
+
+    var appXmlFilename = $"{typeof(EventServiceWebApi.Application.DependencyInjection).Assembly.GetName().Name}.xml";
+    o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, appXmlFilename));
 });
 
 builder.Services.AddDataAccess(builder.Configuration);

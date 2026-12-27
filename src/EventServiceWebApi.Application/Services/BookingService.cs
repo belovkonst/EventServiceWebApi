@@ -2,6 +2,7 @@
 using EventServiceWebApi.Domain.Exceptions;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Domain.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace EventServiceWebApi.Application.Services;
 

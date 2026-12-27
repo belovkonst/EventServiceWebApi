@@ -4,6 +4,7 @@ using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Domain.Entities;
 using EventServiceWebApi.Domain.Exceptions;
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Logging;
 
 namespace EventServiceWebApi.Application.Services;
 

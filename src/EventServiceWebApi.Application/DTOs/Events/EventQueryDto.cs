@@ -1,5 +1,4 @@
 ﻿using EventServiceWebApi.Application.DTOs.Common;
-using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
 namespace EventServiceWebApi.Application.DTOs.Events;
@@ -13,7 +12,6 @@ public record EventQueryDto : PaginationDto, IValidatableObject
     /// Substring to filter events by title.
     /// </summary>
     /// <example>Developers conference</example>
-    [FromQuery(Name = "title")]
     [StringLength(200, ErrorMessage = "Title must be less than 200 characters.")]
     public string? Title { get; init; }
 
@@ -21,14 +19,12 @@ public record EventQueryDto : PaginationDto, IValidatableObject
     /// Start of the date filter range.
     /// </summary>
     /// <example>2026-10-01T00:00:00Z</example>
-    [FromQuery(Name = "from")]
     public DateTime? From { get; init; }
 
     /// <summary>
     /// End of the date filter range.
     /// </summary>
     /// <example>2026-10-31T00:00:00Z</example>
-    [FromQuery(Name = "to")]
     public DateTime? To { get; init; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
