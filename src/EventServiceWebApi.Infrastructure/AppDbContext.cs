@@ -1,7 +1,7 @@
 ﻿using EventServiceWebApi.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
-namespace EventServiceWebApi.DataAccess;
+namespace EventServiceWebApi.Infrastructure;
 
 public sealed class AppDbContext : DbContext
 {

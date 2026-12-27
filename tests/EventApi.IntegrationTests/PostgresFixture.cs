@@ -1,4 +1,4 @@
-﻿using EventServiceWebApi.DataAccess;
+﻿using EventServiceWebApi.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Testcontainers.PostgreSql;

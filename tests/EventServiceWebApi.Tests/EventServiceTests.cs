@@ -1,9 +1,9 @@
 ﻿using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
-using EventServiceWebApi.DataAccess;
-using EventServiceWebApi.DataAccess.Repositories;
 using EventServiceWebApi.Domain.Exceptions;
+using EventServiceWebApi.Infrastructure;
+using EventServiceWebApi.Infrastructure.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

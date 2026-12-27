@@ -1,4 +1,4 @@
-﻿using EventServiceWebApi.DataAccess.Repositories;
+﻿using EventServiceWebApi.Infrastructure.Repositories;
 using EventServiceWebApi.Domain.Entities;
 using EventServiceWebApi.Domain.Enums;
 using Microsoft.EntityFrameworkCore;

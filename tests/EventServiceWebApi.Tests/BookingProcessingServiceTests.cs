@@ -2,10 +2,10 @@
 using EventServiceWebApi.Application.DTOs.Bookings;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
-using EventServiceWebApi.DataAccess;
-using EventServiceWebApi.DataAccess.Repositories;
 using EventServiceWebApi.Domain.Entities;
 using EventServiceWebApi.Domain.Enums;
+using EventServiceWebApi.Infrastructure;
+using EventServiceWebApi.Infrastructure.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

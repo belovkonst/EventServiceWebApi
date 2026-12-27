@@ -2,7 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace EventServiceWebApi.DataAccess.Configurations;
+namespace EventServiceWebApi.Infrastructure.Configurations;
 
 public class EventConfiguration : IEntityTypeConfiguration<Event>
 {

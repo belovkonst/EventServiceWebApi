@@ -1,8 +1,7 @@
 using EventServiceWebApi.Application;
-using EventServiceWebApi.DataAccess;
+using EventServiceWebApi.Infrastructure;
 using EventServiceWebApi.Presentation.Middlewares;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Reflection;
 using System.Text.Json.Serialization;
 
@@ -46,16 +45,12 @@ builder.Services.AddSwaggerGen(o =>
     o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, appXmlFilename));
 });
 
-builder.Services.AddDataAccess(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
-}
+app.Services.ApplyMigrations();
 
 // Configure the HTTP request pipeline.
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();

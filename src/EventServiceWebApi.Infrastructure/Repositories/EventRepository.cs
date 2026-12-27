@@ -2,7 +2,7 @@
 using EventServiceWebApi.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
-namespace EventServiceWebApi.DataAccess.Repositories;
+namespace EventServiceWebApi.Infrastructure.Repositories;
 
 public class EventRepository : IEventRepository
 {

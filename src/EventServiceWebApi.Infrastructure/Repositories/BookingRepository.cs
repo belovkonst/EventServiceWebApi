@@ -1,9 +1,10 @@
 ﻿using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Domain.Entities;
 using EventServiceWebApi.Domain.Enums;
+using EventServiceWebApi.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace EventServiceWebApi.DataAccess.Repositories;
+namespace EventServiceWebApi.Infrastructure.Repositories;
 
 public class BookingRepository : IBookingRepository
 {
