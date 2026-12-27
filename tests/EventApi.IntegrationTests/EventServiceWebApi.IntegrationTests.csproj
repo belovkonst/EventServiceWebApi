@@ -22,7 +22,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\..\src\EventServiceWebApi\EventServiceWebApi.csproj" />
+		<ProjectReference Include="..\..\src\EventServiceWebApi.Domain\EventServiceWebApi.Domain.csproj" />
+		<ProjectReference Include="..\..\src\EventServiceWebApi.Infrastructure\EventServiceWebApi.Infrastructure.csproj" />
 	</ItemGroup>
 
 </Project>

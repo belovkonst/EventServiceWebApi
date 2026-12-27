@@ -1,4 +1,4 @@
-﻿using EventServiceWebApi.Application.Exceptions;
+﻿using EventServiceWebApi.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -72,7 +72,7 @@ public class GlobalExceptionHandlingMiddleware
                 StatusCodes.Status400BadRequest,
                 "Bad Request",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.1"),
-            KeyNotFoundException => (
+            EntityNotFoundException => (
                 StatusCodes.Status404NotFound,
                 "Not Found",
                 "https://tools.ietf.org/html/rfc9110#section-15.5.5"),

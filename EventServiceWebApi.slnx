@@ -3,6 +3,9 @@
     <File Path="README.md" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/EventServiceWebApi.Application/EventServiceWebApi.Application.csproj" Id="eff04a8d-9960-453e-be49-be2bfc6d3c3e" />
+    <Project Path="src/EventServiceWebApi.Domain/EventServiceWebApi.Domain.csproj" Id="a9b43e2e-6a96-4be8-a9a6-465a3efbdbdf" />
+    <Project Path="src/EventServiceWebApi.Infrastructure/EventServiceWebApi.Infrastructure.csproj" Id="cc9ae01f-c7fe-40b6-91cf-072c0d600e7e" />
     <Project Path="src/EventServiceWebApi/EventServiceWebApi.csproj" />
   </Folder>
   <Folder Name="/tests/">

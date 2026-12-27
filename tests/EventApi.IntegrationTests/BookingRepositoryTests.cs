@@ -1,5 +1,6 @@
-﻿using EventServiceWebApi.DataAccess.Repositories;
-using EventServiceWebApi.Models;
+﻿using EventServiceWebApi.Infrastructure.Repositories;
+using EventServiceWebApi.Domain.Entities;
+using EventServiceWebApi.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -34,7 +35,7 @@ public class BookingRepositoryTests : IAsyncLifetime
         await using var context = _fixture.CreateContext();
         var repository = new BookingRepository(context);
         var newBooking = CreateTestBooking(ev.Id);
-        
+
         // Act
         await repository.AddAsync(newBooking);
 
@@ -80,7 +81,7 @@ public class BookingRepositoryTests : IAsyncLifetime
         var repository = new BookingRepository(context);
         var newBooking = CreateTestBooking(ev.Id);
         await repository.AddAsync(newBooking);
-        
+
         // Act
         await using var verifyContext = _fixture.CreateContext();
         var verifyRepository = new BookingRepository(verifyContext);
@@ -121,7 +122,7 @@ public class BookingRepositoryTests : IAsyncLifetime
         var repository = new BookingRepository(context);
         var newBooking = CreateTestBooking(ev.Id);
         await repository.AddAsync(newBooking);
-        
+
         await using var actContext = _fixture.CreateContext();
         var actRepository = new BookingRepository(actContext);
         var actBooking = (await actRepository.GetByIdAsync(newBooking.Id))!;
@@ -209,9 +210,9 @@ public class BookingRepositoryTests : IAsyncLifetime
         var repository = new BookingRepository(context);
         var pendingBooking = CreateTestBooking(ev.Id);
         await repository.AddAsync(pendingBooking);
-        
+
         var confirmedBooking = CreateTestBooking(ev.Id);
-        await repository.AddAsync(confirmedBooking);       
+        await repository.AddAsync(confirmedBooking);
         confirmedBooking.Confirm();
         await repository.UpdateAsync(confirmedBooking);
 
@@ -239,7 +240,7 @@ public class BookingRepositoryTests : IAsyncLifetime
         var repository = new BookingRepository(context);
         var pendingBooking1 = CreateTestBooking(ev.Id);
         await repository.AddAsync(pendingBooking1);
-        
+
         var pendingBooking2 = CreateTestBooking(ev.Id);
         await repository.AddAsync(pendingBooking2);
 

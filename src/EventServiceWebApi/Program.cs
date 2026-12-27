@@ -1,13 +1,17 @@
 using EventServiceWebApi.Application;
-using EventServiceWebApi.DataAccess;
+using EventServiceWebApi.Infrastructure;
 using EventServiceWebApi.Presentation.Middlewares;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using System.Reflection;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    })
     .ConfigureApiBehaviorOptions(options =>
     {
         options.InvalidModelStateResponseFactory = context =>
@@ -36,18 +40,17 @@ builder.Services.AddSwaggerGen(o =>
 {
     var xmlFilename = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFilename));
+
+    var appXmlFilename = $"{typeof(EventServiceWebApi.Application.DependencyInjection).Assembly.GetName().Name}.xml";
+    o.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, appXmlFilename));
 });
 
-builder.Services.AddDataAccess(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddApplication();
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
-{
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.Migrate();
-}
+app.Services.ApplyMigrations();
 
 // Configure the HTTP request pipeline.
 app.UseMiddleware<GlobalExceptionHandlingMiddleware>();

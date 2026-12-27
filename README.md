@@ -1,6 +1,35 @@
 ﻿# Event Service Web API
 A RESTful Web API built with ASP.NET Core and Entity Framework Core (PostgreSQL) for scheduling and managing events. The service provides endpoints to create, retrieve, update, and delete events with date validation.
 
+## Architecture
+
+The solution follows **Clean Architecture** principles and is split into four separate projects (assemblies) with dependencies strictly pointing inward:
+
+```text
+EventServiceWebApi/
+├── src/
+│   ├── EventServiceWebApi.Domain/          # Core domain entities, enums, domain exceptions (no external dependencies)
+│   ├── EventServiceWebApi.Application/     # Business logic (services), DTOs, port interfaces, background processing
+│   ├── EventServiceWebApi.Infrastructure/  # EF Core DbContext, configurations, migrations, repository implementations
+│   └── EventServiceWebApi/                 # Presentation layer: thin controllers, global exception middleware, DI composition root
+└── tests/
+    ├── EventServiceWebApi.Tests/           # Unit tests (references Domain, Application, Infrastructure)
+    └── EventApi.IntegrationTests/          # Integration tests with PostgreSQL Testcontainers (references Domain, Infrastructure)
+```
+
+### Layer Responsibilities & Dependencies
+
+```text
+Presentation (EventServiceWebApi)
+   ├──▶ Application ──▶ Domain
+   └──▶ Infrastructure ──▶ Application, Domain
+```
+
+* **`EventServiceWebApi.Domain`** — Contains domain entities (`Event`, `Booking`), `BookingStatus` enum, and domain exceptions (`EntityNotFoundException`, `NoAvailableSeatsException`). Has **no dependencies** on other projects or external frameworks.
+* **`EventServiceWebApi.Application`** — Contains application services (`EventService`, `BookingService`), background worker (`BookingProcessingService`), DTOs, and port interfaces (`IEventRepository`, `IBookingRepository`, `IEventService`, `IBookingService`). Depends **only on `Domain`** and has no direct reference to `Infrastructure`.
+* **`EventServiceWebApi.Infrastructure`** — Implements application ports (`EventRepository`, `BookingRepository`), configures EF Core (`AppDbContext`, Fluent API entity configurations, PostgreSQL migrations), and exposes `AddInfrastructure(...)` and `ApplyMigrations()` extension methods. Depends on `Application` and `Domain`.
+* **`EventServiceWebApi` (Presentation)** — Thin ASP.NET Core Web API layer containing HTTP controllers (`EventsController`, `BookingsController`), `GlobalExceptionHandlingMiddleware` (mapping domain exceptions to RFC 7807 Problem Details), Swagger setup, and the DI composition root in `Program.cs` (`AddInfrastructure` + `AddApplication`). Depends on `Application` and `Infrastructure`.
+
 ## Endpoints
 
 Base path: `/events`
@@ -70,7 +99,7 @@ The `GET /events` endpoint supports optional query parameters for filtering and 
 * `Confirmed` — Booking has been confirmed.
 * `Rejected` — Booking has been rejected.
 ### Persistence & Concurrency
-Events and bookings are persisted in **PostgreSQL** via **Entity Framework Core** (`AppDbContext` with Fluent API configurations in `DataAccess/Configurations`). Data access is encapsulated in the repository layer (`IEventRepository` / `EventRepository` and `IBookingRepository` / `BookingRepository` in `DataAccess/Repositories`), so application services interact with the database exclusively through repository interfaces. To prevent overbooking and ensure thread-safe database access under concurrent requests:
+Events and bookings are persisted in **PostgreSQL** via **Entity Framework Core** (`AppDbContext` with Fluent API configurations in `EventServiceWebApi.Infrastructure/Configurations`). Data access is abstracted behind port interfaces (`IEventRepository`, `IBookingRepository` in `EventServiceWebApi.Application/Interfaces`) and implemented in `EventServiceWebApi.Infrastructure/Repositories`, so application services interact with the database exclusively through interfaces. To prevent overbooking and ensure thread-safe database access under concurrent requests:
 
 * **`static SemaphoreSlim(1, 1)` in `BookingService.CreateBookingAsync`** — Serializes the critical section across concurrent `Scoped` service instances: fetch event via `IEventRepository.GetByIdAsync()` → check & reserve seat (`TryReserveSeats()`) → persist updated event via `IEventRepository.UpdateAsync()` → save new `Booking` via `IBookingRepository.AddAsync()`. The semaphore is released in a `finally` block.
 * **Lock-free reads with `AsNoTracking()`** — Read queries (`EventRepository.GetAllAsync`, `BookingRepository.GetPendingAsync`) use `AsNoTracking()` and do not acquire the semaphore.
@@ -119,7 +148,7 @@ Bookings are processed asynchronously and in parallel by `BookingProcessingServi
      "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
      "title": "Conflict",
      "status": 409,
-     "detail": "No available seats for this event",
+     "detail": "No available seats for this event.",
      "instance": "/events/daac104b-5573-4125-ad1b-7532ed35b452/book"
    }
    ```
@@ -137,10 +166,10 @@ Bookings are processed asynchronously and in parallel by `BookingProcessingServi
    ```
 
 ## Error Handling
-All unhandled exceptions and validation errors return a standardized JSON response in the **Problem Details (RFC 7807)** format containing the HTTP status code and error message:
-* `400 Bad Request` — Validation or argument errors
-* `404 Not Found` — Event with the specified ID was not found
-* `409 Conflict` — No available seats for the event (`NoAvailableSeatsException`), concurrency conflict or duplicate resource
+All unhandled exceptions and validation errors are handled by `GlobalExceptionHandlingMiddleware` in the Presentation layer and return a standardized JSON response in the **Problem Details (RFC 7807)** format:
+* `400 Bad Request` — Validation or argument errors (`ValidationException`, `ArgumentException`)
+* `404 Not Found` — Requested entity was not found (`EntityNotFoundException`)
+* `409 Conflict` — No available seats for the event (`NoAvailableSeatsException`) or invalid state transition (`InvalidOperationException`)
 * `500 Internal Server Error` — Unexpected server error
 
 #### Example Error Response (`404 Not Found`):
@@ -180,11 +209,11 @@ dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Po
 ```
 
 ### Database Migrations
-The database schema (`events` and `bookings` tables and the cascading foreign key `FK_bookings_events_EventId`) is managed via **Entity Framework Core Migrations** located in `src/EventServiceWebApi/DataAccess/Migrations`.
+The database schema (`events` and `bookings` tables and the cascading foreign key `FK_bookings_events_EventId`) is managed via **Entity Framework Core Migrations** located in `src/EventServiceWebApi.Infrastructure/Migrations`.
 
-On application startup, `Program.cs` calls `db.Database.Migrate()`, which automatically creates the database (if it does not exist) and applies any pending migrations.
+On application startup, `Program.cs` calls `app.Services.ApplyMigrations()` (an extension method in `EventServiceWebApi.Infrastructure`), which automatically creates the database if it does not exist and applies any pending migrations.
 
-Useful EF Core CLI commands:
+Because `AppDbContext` and migrations live in `EventServiceWebApi.Infrastructure` while `Microsoft.EntityFrameworkCore.Design` and configuration live in the startup project (`EventServiceWebApi`), pass both `--project` and `--startup-project` when running EF Core CLI commands:
 
 * **Install EF Core CLI tool** (if not already installed):
   ```bash
@@ -192,11 +221,11 @@ Useful EF Core CLI commands:
   ```
 * **Create a new migration:**
   ```bash
-  dotnet ef migrations add <MigrationName> --project src/EventServiceWebApi -o DataAccess/Migrations
+  dotnet ef migrations add <MigrationName> --project src/EventServiceWebApi.Infrastructure --startup-project src/EventServiceWebApi --output-dir Migrations
   ```
 * **Apply migrations manually:**
   ```bash
-  dotnet ef database update --project src/EventServiceWebApi
+  dotnet ef database update --project src/EventServiceWebApi.Infrastructure --startup-project src/EventServiceWebApi
   ```
 
 ### Setup & Run
@@ -225,7 +254,7 @@ Useful EF Core CLI commands:
 5. **Open [http://localhost:5115/swagger](http://localhost:5115/swagger) in your browser to explore the API.**
 
 ### Testing
-The solution includes two test projects:
+The solution includes two test projects, each referencing only the specific architecture layers it tests (without referencing the Presentation project):
 
 * **Unit tests (`tests/EventServiceWebApi.Tests/EventServiceWebApi.UnitTests.csproj`):**  
   Use the **EF Core InMemory provider** (`Microsoft.EntityFrameworkCore.InMemory`) with an isolated in-memory database per test class. They do **not** require Docker or a running PostgreSQL server and can be run separately:

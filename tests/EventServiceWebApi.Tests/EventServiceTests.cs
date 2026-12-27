@@ -1,8 +1,9 @@
 ﻿using EventServiceWebApi.Application.DTOs.Events;
 using EventServiceWebApi.Application.Interfaces;
 using EventServiceWebApi.Application.Services;
-using EventServiceWebApi.DataAccess;
-using EventServiceWebApi.DataAccess.Repositories;
+using EventServiceWebApi.Domain.Exceptions;
+using EventServiceWebApi.Infrastructure;
+using EventServiceWebApi.Infrastructure.Repositories;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -187,7 +188,7 @@ public class EventServiceTests : IDisposable
 
     #region GetByIdAsync Tests
     [Fact]
-    public async Task GetByIdAsync_NonExistentGuid_ShouldThrowKeyNotFoundException()
+    public async Task GetByIdAsync_NonExistentGuid_ShouldThrowEntityNotFoundException()
     {
         // Arrange
         var nonExistentGuidId = Guid.NewGuid();
@@ -196,7 +197,7 @@ public class EventServiceTests : IDisposable
         var act = () => _eventService.GetByIdAsync(nonExistentGuidId);
 
         // Assert
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Event with id {nonExistentGuidId} was not found.");
     }
     #endregion
@@ -332,7 +333,7 @@ public class EventServiceTests : IDisposable
             .WithParameterName("endAt");
     }
     [Fact]
-    public async Task UpdateAsync_NonExistentGuid_ShouldThrowKeyNotFoundException()
+    public async Task UpdateAsync_NonExistentGuid_ShouldThrowEntityNotFoundException()
     {
         // Arrange
         var nonExistentGuidId = Guid.NewGuid();
@@ -342,7 +343,7 @@ public class EventServiceTests : IDisposable
         var act = () => _eventService.UpdateAsync(nonExistentGuidId, validDto);
 
         // Assert
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Event with id {nonExistentGuidId} was not found.");
     }
     #endregion
@@ -361,12 +362,12 @@ public class EventServiceTests : IDisposable
 
         // Assert
         found.Should().NotBeNull();
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Event with id {created.Id} was not found.");
     }
 
     [Fact]
-    public async Task DeleteAsync_NonExistentGuid_ShouldThrowKeyNotFoundException()
+    public async Task DeleteAsync_NonExistentGuid_ShouldThrowEntityNotFoundException()
     {
         // Arrange
         var nonExistentGuidId = Guid.NewGuid();
@@ -375,7 +376,7 @@ public class EventServiceTests : IDisposable
         var act = () => _eventService.DeleteAsync(nonExistentGuidId);
 
         // Assert
-        await act.Should().ThrowAsync<KeyNotFoundException>()
+        await act.Should().ThrowAsync<EntityNotFoundException>()
             .WithMessage($"Event with id {nonExistentGuidId} was not found.");
     }
     #endregion
